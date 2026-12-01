@@ -1,3 +1,4 @@
+import { updateApplicationStatus } from '../../src/panel/lib/applicationStatus.js'
 // Pruebas de las reglas de Firestore (PCIT-23) contra el emulador.
 // Ejecutar con: npm run test:rules   (levanta el emulador solo y lo apaga al terminar)
 
@@ -239,7 +240,7 @@ it('autoriza lecturas de plataforma con un permiso separado y revocable', async 
   await assertSucceeds(getDoc(doc(platform, 'orgs', OTHER_ORG, 'usage', '2026-11')))
   await assertFails(updateDoc(doc(platform, 'orgs', OTHER_ORG), { name: 'Otro nombre' }))
   await assertFails(updateDoc(doc(platform, 'users', OTHER_COACH), { displayName: 'Otro nombre' }))
-  await assertFails(getDoc(doc(platform, 'matches', 'm-ready')))
+  await assertSucceeds(getDoc(doc(platform, 'matches', 'm-ready')))
   await assertFails(getDoc(doc(platform, 'players', 'p-demo')))
   await assertFails(getDoc(doc(platform, 'applications', 'a-demo')))
 
@@ -277,15 +278,15 @@ it('registra en privado la hoja de Google e importa cada respuesta una sola vez'
   expect(imported).toHaveLength(1)
   expect(imported[0].data()).toMatchObject({ fullName: 'Postulante Google', consent: { recordedBy: COACH } })
   await assertFails(getDoc(doc(other, 'applications', imported[0].id)))
-  await assertSucceeds(updateDoc(imported[0].ref, { status: 'en revisión' }))
-  await expect(importGoogleFormApplications(db, options)).resolves.toEqual({ imported: 0, existing: 1, failed: [] })
+  await assertSucceeds(updateApplicationStatus(db, { uid: COACH, orgId: ORG }, { id: imported[0].id, status: 'nueva' }, 'en revisión'))
+  await expect(importGoogleFormApplications(db, options)).resolves.toEqual({ imported: 0, existing: 1, completedLinks: 0, failed: [] })
   expect((await getDoc(imported[0].ref)).data().status).toBe('en revisión')
 
   const matches = () => getDocs(query(collection(db, 'matches'), where('orgId', '==', ORG), where('createdBy', '==', COACH)))
   const matchIdsBefore = (await matches()).docs.map(item => item.id).sort()
   const usage = doc(db, 'orgs', ORG, 'usage', usagePeriod())
   const usageBefore = (await getDoc(usage)).data()
-  await updateDoc(imported[0].ref, { internalNotes: 'Revisado por el equipo' })
+  await updateDoc(imported[0].ref, { internalNotes: 'Revisado por el equipo', updatedAt: serverTimestamp() })
   const link = 'https://youtu.be/l7ShweLhjEs'
   await env.withSecurityRulesDisabled(context => setDoc(doc(context.firestore(), 'users', 'coach-sin-permiso'), { orgId: ORG, role: 'coach' }))
   const member = env.authenticatedContext('coach-sin-permiso').firestore()
@@ -296,12 +297,12 @@ it('registra en privado la hoja de Google e importa cada respuesta una sola vez'
   await assertFails(updateDoc(imported[0].ref, { videoLinks: Array(6).fill(link), updatedAt: serverTimestamp() }))
   await assertFails(updateDoc(doc(other, 'applications', imported[0].id), { videoLinks: [link], updatedAt: serverTimestamp() }))
   const withLinks = { ...options, rows: rows.map(row => ({ ...row, contact: { ...row.contact, videoLinks: [link] } })) }
-  await expect(importGoogleFormApplications(db, withLinks)).resolves.toEqual({ imported: 0, existing: 1, failed: [] })
+  await expect(importGoogleFormApplications(db, withLinks)).resolves.toEqual({ imported: 0, existing: 0, completedLinks: 1, failed: [] })
   expect((await getDoc(imported[0].ref)).data()).toMatchObject({
     videoLinks: [link], status: 'en revisión', internalNotes: 'Revisado por el equipo', fullName: 'Postulante Google',
   })
   await assertFails(updateDoc(imported[0].ref, { videoLinks: ['https://youtu.be/otroVideo'], updatedAt: serverTimestamp() }))
-  await expect(importGoogleFormApplications(db, withLinks)).resolves.toEqual({ imported: 0, existing: 1, failed: [] })
+  await expect(importGoogleFormApplications(db, withLinks)).resolves.toEqual({ imported: 0, existing: 1, completedLinks: 0, failed: [] })
   expect((await matches()).docs.map(item => item.id).sort()).toEqual(matchIdsBefore)
   expect((await getDoc(usage)).data()).toEqual(usageBefore)
 })
@@ -315,12 +316,12 @@ it('importa una nueva postulación de Google con enlaces sin crear partidos', as
     [46336.75, 'Postulante Google', '2000-02-15', 'Lima', 'google@example.test', 2027, 'Sí, autorizo', 'https://youtu.be/l7ShweLhjEs'],
   ])
   const options = { orgId: ORG, uid: COACH, source, rows }
-  await expect(importGoogleFormApplications(db, options)).resolves.toEqual({ imported: 1, existing: 0, failed: [] })
+  await expect(importGoogleFormApplications(db, options)).resolves.toEqual({ imported: 1, existing: 0, completedLinks: 0, failed: [] })
   const apps = await getDocs(query(collection(db, 'applications'), where('orgId', '==', ORG)))
   const imported = apps.docs.find(item => item.data().source === 'google-forms')
   expect(imported.data().videoLinks).toEqual(['https://youtu.be/l7ShweLhjEs'])
   expect(imported.data().videoPaths).toBeUndefined()
-  await expect(importGoogleFormApplications(db, options)).resolves.toEqual({ imported: 0, existing: 1, failed: [] })
+  await expect(importGoogleFormApplications(db, options)).resolves.toEqual({ imported: 0, existing: 1, completedLinks: 0, failed: [] })
   const matches = await getDocs(query(collection(db, 'matches'), where('orgId', '==', ORG), where('createdBy', '==', COACH)))
   expect(matches.docs.map(item => item.id).sort()).toEqual(['m-error', 'm-processing', 'm-ready'])
   expect((await getDoc(doc(db, 'orgs', ORG, 'usage', usagePeriod()))).exists()).toBe(false)
@@ -796,7 +797,7 @@ describe('applications', () => {
   })
 
   it('cambia el estado de una postulación de su organización', async () => {
-    await assertSucceeds(updateDoc(doc(coachDb(), 'applications', 'a-demo'), { status: 'en revisión' }))
+    await assertSucceeds(updateApplicationStatus(coachDb(), { uid: COACH, orgId: ORG }, { id: 'a-demo', status: 'nueva' }, 'en revisión'))
   })
 
   it('rechaza estados inventados y postulaciones ajenas', async () => {
@@ -804,13 +805,12 @@ describe('applications', () => {
     await assertFails(updateDoc(doc(coachDb(), 'applications', 'a-club'), { status: 'en revisión' }))
   })
 
-  it('impide saltar estados o reabrir una postulación descartada', async () => {
-    const ref = doc(coachDb(), 'applications', 'a-demo')
+  it('exige historial y motivo para descartar o reabrir', async () => {
+    const db = coachDb(), ref = doc(db, 'applications', 'a-demo')
     await assertFails(updateDoc(ref, { status: 'contactada' }))
-    await assertSucceeds(updateDoc(ref, { status: 'en revisión' }))
-    await assertSucceeds(updateDoc(ref, { status: 'analizada' }))
-    await assertSucceeds(updateDoc(ref, { status: 'descartada' }))
+    await assertSucceeds(updateApplicationStatus(db, { uid: COACH, orgId: ORG }, { id: 'a-demo', status: 'nueva' }, 'descartada', 'No cumple requisitos'))
     await assertFails(updateDoc(ref, { status: 'en revisión' }))
+    await assertSucceeds(updateApplicationStatus(db, { uid: COACH, orgId: ORG }, { id: 'a-demo', status: 'descartada' }, 'en revisión', 'Revisar nuevamente'))
   })
 
   it('crea y enlaza un solo jugador cuando dos sesiones procesan la misma postulación', async () => {

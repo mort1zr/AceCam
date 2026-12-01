@@ -2,14 +2,16 @@ import { useEffect, useMemo, useState } from 'react'
 import { collection, onSnapshot, query, where } from 'firebase/firestore'
 import { Link } from 'react-router'
 import { EmptyState, ErrorState, StatusBadge } from '../components/ui'
-import DetallePostulacion, { fechaCorta, iniciales } from '../components/recruitment/DetallePostulacion.jsx'
+import DetallePostulacion, { iniciales } from '../components/recruitment/DetallePostulacion.jsx'
 import PlayerProfile from '../components/players/PlayerProfile.jsx'
 import AnalisisPostulacion from '../components/recruitment/AnalisisPostulacion.jsx'
 import AsignarJugador from '../components/recruitment/AsignarJugador.jsx'
 import EnlacesPostulacion from '../components/recruitment/EnlacesPostulacion.jsx'
 import { incluyeSeccion, usePlanVista } from '../context/PlanVistaContext.js'
 import { usePlayers } from '../hooks/usePlayers.js'
-import { updateApplicationNotes, updateApplicationStatus } from '../lib/applicationStatus.js'
+import { updateApplicationStatus } from '../lib/applicationStatus.js'
+import { matchesRecruitmentFilters, recruitmentDate, recruitmentLinks } from '../lib/recruitmentView.js'
+import Icon from '../../landing/components/Icon.jsx'
 import { playerAge } from '../lib/players.js'
 import { applicationReference } from '../lib/publicApplications.js'
 import { APPLICATION_STATUS, COLLECTIONS } from '../lib/schema.js'
@@ -32,12 +34,8 @@ function resumenLinea(row) {
 
 function Estadisticas({ rows }) {
   const ahora = new Date()
-  const esteMes = rows.filter((row) => {
-    const ms = row.createdAt?.toMillis?.()
-    if (!Number.isFinite(ms)) return false
-    const fecha = new Date(ms)
-    return fecha.getFullYear() === ahora.getFullYear() && fecha.getMonth() === ahora.getMonth()
-  }).length
+  const month = String(ahora.getFullYear()) + '-' + String(ahora.getMonth() + 1).padStart(2, '0')
+  const esteMes = rows.filter(row => recruitmentDate(row)?.startsWith(month)).length
   const sinRevisar = rows.filter((row) => row.status === APPLICATION_STATUS.new).length
   const videos = rows.reduce((total, row) => total + row.videoLinks.length + row.videoCount, 0)
   return (
@@ -49,7 +47,7 @@ function Estadisticas({ rows }) {
   )
 }
 
-function Bandeja({ db, orgId, uid, role, children }) {
+function Bandeja({ db, orgId, uid, role, children, uploadVideo, importVideo, maxBytes }) {
   const [result, setResult] = useState(null)
   const [attempt, setAttempt] = useState(0)
   const [search, setSearch] = useState('')
@@ -59,7 +57,8 @@ function Bandeja({ db, orgId, uid, role, children }) {
   const [page, setPage] = useState(1)
   const [assignmentId, setAssignmentId] = useState('')
   const [profileId, setProfileId] = useState('')
-  const [videoApplicationId, setVideoApplicationId] = useState('')
+  const [filters, setFilters] = useState({ academy: '', minAge: '', maxAge: '', graduation: '', minUtr: '', video: '', reviewer: '' })
+  const filterChange = event => { setFilters(current => ({ ...current, [event.target.name]: event.target.value })); setPage(1); setSelectedId('') }
   const playerService = useMemo(() => createFirestorePlayersService({ db, orgId, actorId: uid, role }), [db, orgId, uid, role])
   const roster = usePlayers(playerService)
 
@@ -73,15 +72,15 @@ function Bandeja({ db, orgId, uid, role, children }) {
           .map((doc) => {
             const { orgId, fullName, city, graduationYear, status, createdAt, playerId,
               birthDate, academy, guardian, dominantHand, backhand, utr, nationalRanking,
-              email, message, videoLinks, videoPaths, internalNotes } = doc.data()
+              email, message, videoLinks, videoPaths, internalNotes, source, sourceSubmittedDate, importedAt, reviewerId, discardReason, updatedAt } = doc.data()
             const paths = Array.isArray(videoPaths) ? [...new Set(videoPaths.filter(path => typeof path === 'string'))] : []
             return { id: doc.id, orgId, fullName, city, graduationYear, status, createdAt, playerId,
               birthDate, academy, guardian, dominantHand, backhand, utr, nationalRanking,
-              email, message, internalNotes,
-              videoLinks: Array.isArray(videoLinks) ? videoLinks.filter((link) => typeof link === 'string') : [],
+              email, message, internalNotes, source, sourceSubmittedDate, importedAt, reviewerId, discardReason, updatedAt,
+              videoLinks: recruitmentLinks(videoLinks),
               videoPaths: paths,
               videoCount: paths.length,
-              hasVideo: paths.length > 0 }
+              hasVideo: paths.length + recruitmentLinks(videoLinks).length > 0 }
           })
           .filter((row) => row.orgId === orgId)
           .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0))
@@ -100,21 +99,20 @@ function Bandeja({ db, orgId, uid, role, children }) {
   const term = normalize(search.trim())
   const rows = result?.rows ?? []
   const profile = roster.rows.find(({ id }) => id === profileId)
-  const videoApplication = rows.find(({ id }) => id === videoApplicationId)
   const filtered = rows.filter((row) =>
-    (!status || row.status === status) &&
+    (!status || row.status === status) && matchesRecruitmentFilters(row, filters) &&
     [row.fullName, row.city, applicationReference(row.id)].some((value) => normalize(value).includes(term)),
   )
-  const selected = filtered.find(({ id }) => id === selectedId) ?? filtered[0]
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const currentPage = Math.min(page, pageCount)
   const pageRows = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
+  const selected = pageRows.find(({ id }) => id === selectedId) ?? pageRows[0]
   const assignment = selected && selected.id === assignmentId ? selected : null
   const countByStatus = (state) => rows.filter((row) => row.status === state).length
 
-  async function saveStatus(application, nextStatus) {
+  async function saveStatus(application, nextStatus, reason) {
     setNotice('')
-    await updateApplicationStatus(db, { uid, orgId }, application, nextStatus)
+    await updateApplicationStatus(db, { uid, orgId }, application, nextStatus, reason)
     setNotice(`Se guardó el estado de ${application.fullName}: ${nextStatus}.`)
   }
 
@@ -124,23 +122,21 @@ function Bandeja({ db, orgId, uid, role, children }) {
   }
 
   if (profile) return <PlayerProfile key={profile.id} player={profile} service={playerService} onBack={() => setProfileId('')} />
-  if (videoApplication) return <AnalisisPostulacion key={videoApplication.id} db={db} orgId={orgId} uid={uid} role={role}
-    application={videoApplication} canAnalyze={roster.rows.some(({ id }) => id === videoApplication.playerId)}
-    onBack={() => setVideoApplicationId('')} />
+
 
   const tabs = [{ value: '', label: 'Todas', count: rows.length }, ...states.map((state) => ({ value: state, label: statusLabel(state), count: countByStatus(state) }))]
 
   return (
     <>
       <div className="rec-barra-superior">
-        {children}
+<details className="rec-integraciones"><summary><Icon name="inbox" size={18} />Formularios y sincronización</summary>{children}</details>
         {result?.rows && <Estadisticas rows={rows} />}
       </div>
       {rows.length > 0 && (
         <div className="rec-filtros">
-          <div className="rec-tabs" role="tablist" aria-label="Estado de postulación">
+          <div className="rec-tabs" role="group" aria-label="Filtrar por estado de postulación">
             {tabs.map((tab) => (
-              <button key={tab.value || 'todas'} type="button" role="tab" aria-selected={status === tab.value} onClick={() => { setStatus(tab.value); setPage(1) }}>
+              <button key={tab.value || 'todas'} type="button" aria-pressed={status === tab.value} onClick={() => { setStatus(tab.value); setPage(1); setSelectedId('') }}>
                 {tab.label} <span>{tab.count}</span>
               </button>
             ))}
@@ -151,6 +147,16 @@ function Bandeja({ db, orgId, uid, role, children }) {
           </div>
         </div>
       )}
+      {rows.length > 0 && <details className="rec-advanced"><summary><Icon name="percent" size={17} />Más filtros</summary><div className="rec-filter-grid">
+        <label>Academia<input name="academy" value={filters.academy} onChange={filterChange} /></label>
+        <label>Edad mínima<input type="number" min="0" max="120" name="minAge" value={filters.minAge} onChange={filterChange} /></label>
+        <label>Edad máxima<input type="number" min="0" max="120" name="maxAge" value={filters.maxAge} onChange={filterChange} /></label>
+        <label>Graduación<input type="number" min="1900" max="2100" name="graduation" value={filters.graduation} onChange={filterChange} /></label>
+        <label>UTR mínimo<input type="number" min="0" max="20" step="0.1" name="minUtr" value={filters.minUtr} onChange={filterChange} /></label>
+        <label>Video<select name="video" value={filters.video} onChange={filterChange}><option value="">Todos</option><option value="con">Con video o enlace</option><option value="sin">Sin video</option></select></label>
+        <label>Responsable<select name="reviewer" value={filters.reviewer} onChange={filterChange}><option value="">Todos</option><option value="sin">Sin asignar</option><option value={uid}>Asignadas a mí</option></select></label>
+        <button type="button" className="players-button-secondary" onClick={() => { setFilters({ academy: '', minAge: '', maxAge: '', graduation: '', minUtr: '', video: '', reviewer: '' }); setSearch(''); setStatus(''); setPage(1); setSelectedId('') }}>Limpiar filtros</button>
+      </div></details>}
       <p className="players-notice" role="status">{notice}</p>
       {!result ? <EsqueletoBandeja /> : result.error ? (
         <ErrorState
@@ -176,12 +182,12 @@ function Bandeja({ db, orgId, uid, role, children }) {
                     <span className="rec-item-texto">
                       <span className="rec-item-fila">
                         <strong>{row.fullName}</strong>
-                        <time>{fechaCorta(row.createdAt)}</time>
+                        <time>{recruitmentDate(row)?.split('-').reverse().join('/') ?? 'Sin fecha'}</time>
                       </span>
                       <span className="rec-item-meta">{resumenLinea(row) || row.city}</span>
                       <span className="rec-item-pie">
                         <StatusBadge status={row.status} />
-                        {row.hasVideo && <span className="rec-video">Video adjunto</span>}
+                        {row.hasVideo && <span className="rec-video">{row.videoCount ? 'Video adjunto' : 'Enlace de video'}</span>}
                       </span>
                     </span>
                   </button>
@@ -192,8 +198,8 @@ function Bandeja({ db, orgId, uid, role, children }) {
               <nav className="rec-pager" aria-label="Páginas de postulaciones">
                 <span role="status">{(currentPage - 1) * PAGE_SIZE + 1}–{Math.min(currentPage * PAGE_SIZE, filtered.length)} de {filtered.length}</span>
                 <span>
-                  <button type="button" className="players-button-secondary" aria-label="Anterior" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>‹</button>
-                  <button type="button" className="players-button-secondary" aria-label="Siguiente" disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>›</button>
+                  <button type="button" className="players-button-secondary" aria-label="Anterior" disabled={currentPage === 1} onClick={() => { setPage(currentPage - 1); setSelectedId('') }}>‹</button>
+                  <button type="button" className="players-button-secondary" aria-label="Siguiente" disabled={currentPage === pageCount} onClick={() => { setPage(currentPage + 1); setSelectedId('') }}>›</button>
                 </span>
               </nav>
             )}
@@ -204,9 +210,9 @@ function Bandeja({ db, orgId, uid, role, children }) {
             enFicha={roster.rows.some(({ id }) => id === selected.playerId)}
             bloqueado={Boolean(assignment)}
             onSaveStatus={saveStatus}
-            onSaveNotes={(application, text) => updateApplicationNotes(db, application, text)}
             onAssign={() => setAssignmentId(selected.id)}
-            onVideos={() => setVideoApplicationId(selected.id)}
+            db={db} session={{ uid, orgId, role }}
+            renderVideos={onBack => <AnalisisPostulacion db={db} orgId={orgId} uid={uid} role={role} application={selected} canAnalyze={selected.status !== 'descartada' && roster.rows.some(({ id }) => id === selected.playerId)} onBack={onBack} uploadVideo={uploadVideo} importVideo={importVideo} maxBytes={maxBytes} />}
             onProfile={() => setProfileId(selected.playerId)}
           >
             {assignment && (assignment.playerId ? (
@@ -225,7 +231,7 @@ function Bandeja({ db, orgId, uid, role, children }) {
   )
 }
 
-export default function Reclutamiento({ db, session }) {
+export default function Reclutamiento({ db, session, uploadVideo, importVideo, maxBytes }) {
   const { plan } = usePlanVista()
   const { uid, orgId, role } = session ?? {}
   const allowed = incluyeSeccion(plan, 'reclutamiento')
@@ -247,7 +253,7 @@ export default function Reclutamiento({ db, session }) {
         </aside>
       ) : db && uid && orgId && ['coach', 'admin'].includes(role) ? (
         <div className="space-y-4" key={JSON.stringify([db.app?.options?.projectId, uid, orgId, role])}>
-          <Bandeja db={db} orgId={orgId} uid={uid} role={role}>
+          <Bandeja db={db} orgId={orgId} uid={uid} role={role} uploadVideo={uploadVideo} importVideo={importVideo} maxBytes={maxBytes}>
             <EnlacesPostulacion db={db} orgId={orgId} uid={uid} role={role} />
           </Bandeja>
         </div>

@@ -2,11 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { readGoogleFormResponses } from '../../lib/googleFormsApplications.js'
 import { authorizeGoogleSheets, loadGoogleSheetsAuthorization, readGoogleSheet } from '../../lib/googleSheets.js'
 import { importGoogleFormApplications } from '../../lib/services/googleFormsRecruitment.js'
-import { googleFormsSource, googleSheetUrl, loadGoogleFormsSource, saveGoogleFormsSource } from '../../lib/services/googleFormsSource.js'
+import { googleFormsSource, googleSheetUrl, loadGoogleFormsSync, recordGoogleFormsSync, loadGoogleFormsSource, saveGoogleFormsSource } from '../../lib/services/googleFormsSource.js'
 
 export default function GoogleFormsIntegration({ db, orgId, uid }) {
   const clientId = import.meta.env.VITE_GOOGLE_SHEETS_CLIENT_ID?.trim()
   const [source, setSource] = useState(null)
+  const [lastSync, setLastSync] = useState(null)
+  const [syncWarning, setSyncWarning] = useState('')
   const [loaded, setLoaded] = useState(false)
   const [oauth, setOAuth] = useState(null)
   const [formUrl, setFormUrl] = useState('')
@@ -31,6 +33,7 @@ export default function GoogleFormsIntegration({ db, orgId, uid }) {
     }, () => {
       if (active) setError('No pudimos cargar la configuración. Vuelve a abrir esta sección.')
     })
+    loadGoogleFormsSync(db, orgId).then(value => { if (active) setLastSync(value) }, () => { if (active) setSyncWarning('No se pudo consultar la última sincronización.') })
     if (clientId) {
       loadGoogleSheetsAuthorization().then(client => {
         if (active) setOAuth(client)
@@ -86,7 +89,12 @@ export default function GoogleFormsIntegration({ db, orgId, uid }) {
       const values = await readGoogleSheet(source, token, signal)
       const { rows, invalidRows } = readGoogleFormResponses(values)
       const saved = await importGoogleFormApplications(db, { orgId, uid, source, rows, signal })
-      if (!signal.aborted) setResult({ ...saved, invalidRows })
+      if (!signal.aborted) {
+        const report = { ...saved, invalidRows }
+        setResult(report)
+        try { const latest = await recordGoogleFormsSync(db, orgId, uid, report); if (!signal.aborted) { setLastSync(latest); setSyncWarning('') } }
+        catch { if (!signal.aborted) setSyncWarning('Las respuestas se procesaron, pero no se pudo guardar el resumen de sincronización.') }
+      }
     } catch (failure) {
       if (!signal.aborted) setError(failure instanceof TypeError
         ? 'No pudimos conectarnos a Google Sheets. Revisa tu conexión e inténtalo de nuevo.'
@@ -126,10 +134,12 @@ export default function GoogleFormsIntegration({ db, orgId, uid }) {
       {!clientId && <p className="text-sm text-muted">AceCam necesita un ID de cliente de Google para sincronizar la hoja.</p>}
       {authorizationError && <p className="players-field-error" role="alert">{authorizationError}</p>}
       {error && <p className="players-field-error" role="alert">{error}</p>}
+      {lastSync && <p className="text-sm text-muted">Última sincronización: {lastSync.at?.toDate?.().toLocaleString('es-PE') ?? 'Sin fecha disponible'}</p>}
+      {syncWarning && <p role="status" className="text-sm text-muted">{syncWarning}</p>}
       {notice && <p role="status">{notice}</p>}
       {result && (
         <div className="space-y-2 text-sm">
-          <p role="status">Nuevas: {result.imported}. Ya importadas: {result.existing}. Filas para revisar: {result.invalidRows.length + result.failed.length}.</p>
+          <p role="status">Nuevas: {result.imported}. Sin cambios: {result.existing}. Enlaces completados: {result.completedLinks ?? 0}. Filas para revisar: {result.invalidRows.length + result.failed.length}.</p>
           {result.invalidRows.length > 0 && (
             <ul className="max-h-40 list-disc overflow-auto pl-5">
               {result.invalidRows.map(row => <li key={row.number}>Fila {row.number}. {row.message}</li>)}

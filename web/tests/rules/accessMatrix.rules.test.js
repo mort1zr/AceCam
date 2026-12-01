@@ -1,3 +1,4 @@
+import { updateApplicationStatus } from '../../src/panel/lib/applicationStatus.js'
 // Pruebas de la matriz de acceso (PCIT-211, parte de PCIT-67) contra el emulador de Firestore.
 // Recorre accessMatrix.js: una prueba por rol y operación. Si una regla se debilita o se
 // endurece sin actualizar la matriz, falla la celda con su rol y su operación.
@@ -203,9 +204,7 @@ const OPERATIONS = {
     email: 'manual@example.test', graduationYear: 2019, guardian: null, createdAt: serverTimestamp(),
     consent: { accepted: true, version: 'applications-v1', method: 'self', recordedBy: idOf(role), recordedAt: serverTimestamp() },
   }),
-  'applications.update': (db, role) => updateDoc(doc(db, 'applications/app-a'), {
-    status: 'en revisión', reviewedBy: idOf(role), updatedAt: serverTimestamp(),
-  }),
+  'applications.update': (db, role) => updateApplicationStatus(db, { uid: idOf(role), orgId: ORG }, { id: 'app-a', status: 'nueva' }, 'en revisión'),
   'applications.delete': db => deleteDoc(doc(db, 'applications/app-a')),
 
   'platformAudit.get': db => getDoc(doc(db, 'platformAudit/audit-1')),

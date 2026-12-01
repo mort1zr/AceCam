@@ -159,6 +159,7 @@ def process_match(match_id, match, store, storage, analyze, workdir: Path) -> st
     if application_id and video_path not in (
         f"orgs/{org_id}/applications/{application_id}/video.mp4",
         f"orgs/{org_id}/applications/{application_id}/video.mov",
+        *([f"orgs/{org_id}/matches/{match_id}/video.mp4", f"orgs/{org_id}/matches/{match_id}/video.mov"] if match.get("sourceUrl") else []),
     ):
         store.mark_error(match_id, MESSAGE_BAD_MATCH_DATA)
         return "error"

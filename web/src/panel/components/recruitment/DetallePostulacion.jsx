@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link } from 'react-router'
-import { parseYouTubeUrl } from '../../lib/videoSources.js'
+import Icon from '../../../landing/components/Icon.jsx'
+import SeguimientoPostulacion from './SeguimientoPostulacion.jsx'
 import { StatusBadge } from '../ui'
 import { nextApplicationStates } from '../../lib/applicationStatus.js'
 import { playerAge } from '../../lib/players.js'
@@ -19,11 +19,6 @@ export function fechaCorta(createdAt) {
 
 export const iniciales = (nombre) =>
   String(nombre ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((palabra) => palabra[0]).join('').toUpperCase() || '?'
-
-function ocultarCorreo(correo) {
-  const [usuario, dominio] = String(correo ?? '').split('@')
-  return usuario && dominio ? `${usuario[0]}•••@${dominio}` : null
-}
 
 function ocultarTelefono(telefono) {
   const texto = String(telefono ?? '').trim()
@@ -47,6 +42,7 @@ function enlaceSeguro(valor) {
 
 function CambiarEstado({ application, onSave }) {
   const [pendiente, setPendiente] = useState('')
+  const [reason, setReason] = useState('')
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
   const siguientes = nextApplicationStates(application.status)
@@ -57,7 +53,7 @@ function CambiarEstado({ application, onSave }) {
     setGuardando(true)
     setError('')
     try {
-      await onSave(application, elegido)
+      await onSave(application, elegido, reason)
       setPendiente('')
     } catch (fallo) {
       setError(fallo.message === 'application/status-conflict'
@@ -83,7 +79,7 @@ function CambiarEstado({ application, onSave }) {
               aria-current={actual ? 'true' : undefined}
               data-pendiente={estado === elegido || undefined}
               disabled={!permitido || guardando}
-              title={actual ? 'Estado actual' : permitido ? undefined : 'Solo se puede avanzar al siguiente estado'}
+              title={actual ? 'Estado actual' : permitido ? undefined : 'Transición no disponible'}
               onClick={() => setPendiente(estado === elegido ? '' : estado)}
             >
               {etiquetaEstado(estado)}
@@ -91,11 +87,12 @@ function CambiarEstado({ application, onSave }) {
           )
         })}
       </div>
-      <p className="rec-nota rec-ayuda">Solo se puede avanzar al siguiente estado</p>
+      <p className="rec-nota rec-ayuda">El estado refleja tu evaluación. Cambiarlo no inicia análisis de video.</p>
       {elegido && (
         <div className="rec-guardar">
-          <p>Pasar a <strong>{elegido}</strong>. No se puede deshacer.</p>
-          <button type="button" className="players-button-primary" disabled={guardando} aria-label={`Guardar estado de ${application.fullName}`} onClick={guardar}>
+          <p>{application.status === 'descartada' ? 'Reabrir y pasar a' : 'Pasar a'} <strong>{elegido}</strong>.</p>
+          {(elegido === 'descartada' || application.status === 'descartada') && <label className="grid gap-1">{elegido === 'descartada' ? 'Motivo del descarte' : 'Motivo de reapertura'}<textarea required minLength={5} maxLength={500} value={reason} onChange={event => setReason(event.target.value)} /></label>}
+          <button type="button" className="players-button-primary" disabled={guardando || ((elegido === 'descartada' || application.status === 'descartada') && reason.trim().length < 5)} aria-label={`Guardar estado de ${application.fullName}`} onClick={guardar}>
             {guardando ? 'Guardando…' : 'Guardar'}
           </button>
           <button type="button" className="players-button-secondary" disabled={guardando} onClick={() => setPendiente('')}>Cancelar</button>
@@ -115,54 +112,15 @@ function Dato({ etiqueta, valor }) {
   )
 }
 
-function Notas({ application, onSaveNotes }) {
-  const [guardada, setGuardada] = useState(application.internalNotes ?? '')
-  const [texto, setTexto] = useState(guardada)
-  const [estado, setEstado] = useState('')
-  const cambiado = texto !== guardada
-
-  async function guardar() {
-    setEstado('guardando')
-    try {
-      await onSaveNotes(application, texto)
-      setGuardada(texto)
-      setEstado('guardado')
-    } catch {
-      setEstado('error')
-    }
-  }
-
-  return (
-    <div className="rec-bloque">
-      <h3 className="rec-etiqueta"><label htmlFor={`notas-${application.id}`}>Notas internas</label></h3>
-      <textarea
-        id={`notas-${application.id}`}
-        className="rec-notas"
-        rows={4}
-        maxLength={2000}
-        placeholder="Solo visible para tu equipo."
-        value={texto}
-        onChange={(evento) => { setTexto(evento.target.value); setEstado('') }}
-      />
-      <div className="rec-notas-pie">
-        <button type="button" className="players-button-secondary" disabled={!cambiado || estado === 'guardando'} onClick={guardar}>
-          {estado === 'guardando' ? 'Guardando…' : 'Guardar notas'}
-        </button>
-        {estado === 'guardado' && !cambiado && <span role="status">Notas guardadas.</span>}
-        {estado === 'error' && <span role="alert" className="players-field-error">No se pudieron guardar las notas.</span>}
-      </div>
-    </div>
-  )
-}
-
-export default function DetallePostulacion({ application, enFicha, bloqueado, onSaveStatus, onSaveNotes, onAssign, onProfile, onVideos, children }) {
+export default function DetallePostulacion({ application, enFicha, bloqueado, onSaveStatus, onAssign, onProfile, renderVideos, db, session, children, activityService }) {
+  const [section, setSection] = useState('perfil')
   const edad = playerAge(application.birthDate)
   const enlaces = (application.videoLinks ?? []).map((valor) => ({ valor, url: enlaceSeguro(valor) })).filter((enlace) => enlace.url)
   const archivos = application.videoCount ?? 0
   const guardian = application.guardian
-  const correo = ocultarCorreo(application.email)
+  const correo = String(application.email ?? '').trim()
   const telefono = ocultarTelefono(guardian?.phone)
-  const postulo = fechaCorta(application.createdAt)
+  const postulo = application.source === 'google-forms' ? application.sourceSubmittedDate?.split('-').reverse().join('/') : fechaCorta(application.createdAt)
   const ranking = application.nationalRanking == null ? null : `#${application.nationalRanking} nacional`
   const manos = [application.dominantHand, application.backhand].filter(Boolean).join(' · ')
 
@@ -172,11 +130,12 @@ export default function DetallePostulacion({ application, enFicha, bloqueado, on
         <span className="rec-avatar" aria-hidden="true">{iniciales(application.fullName)}</span>
         <div>
           <h2>{application.fullName}</h2>
-          <p>{[postulo && `Postuló el ${postulo}`, application.city, `Ref. ${applicationReference(application.id)}`].filter(Boolean).join(' · ')}</p>
+          <p>{[postulo && `Postuló el ${postulo}`, application.city, application.source === 'google-forms' ? 'Google Forms' : 'AceCam', `Ref. ${applicationReference(application.id)}`].filter(Boolean).join(' · ')}</p>
         </div>
         <StatusBadge status={application.status} />
       </header>
 
+      {application.source === 'google-forms' && <p className="rec-nota">{!postulo && 'Fecha original no disponible. '}Importada el {(application.importedAt ?? application.createdAt)?.toDate?.().toLocaleString('es-PE') ?? 'Sin fecha disponible'}</p>}
       <div className="rec-acciones">
         {application.playerId ? (
           enFicha && (
@@ -186,8 +145,8 @@ export default function DetallePostulacion({ application, enFicha, bloqueado, on
           <button type="button" className="players-button-primary" aria-label={`Crear o vincular jugador para ${application.fullName}`} disabled={bloqueado} onClick={onAssign}>Crear jugador</button>
         )}
         {application.playerId && !enFicha && <span className="rec-vinculado">Jugador vinculado</span>}
-        {enlaces.length + archivos > 0 && onVideos && (
-          <button type="button" className="players-button-secondary" aria-label={`Ver videos de ${application.fullName}`} onClick={onVideos}>
+        {enlaces.length + archivos > 0 && renderVideos && (
+          <button type="button" className="players-button-secondary" aria-label={`Ver videos de ${application.fullName}`} onClick={() => setSection('videos')}>
             Ver videos ({enlaces.length + archivos})
           </button>
         )}
@@ -195,8 +154,10 @@ export default function DetallePostulacion({ application, enFicha, bloqueado, on
 
       {children}
 
-      <CambiarEstado key={`${application.id}:${application.status}`} application={application} onSave={onSaveStatus} />
-
+      <div className="rec-detail-tabs" role="group" aria-label="Secciones de la postulación">{[['perfil', 'Perfil', 'users'], ['videos', 'Videos', 'play'], ['seguimiento', 'Seguimiento', 'history']].map(([id, label, icon]) => <button key={id} type="button" aria-pressed={section === id} onClick={() => setSection(id)}><Icon name={icon} size={17} />{label}{id === 'videos' && <span>{enlaces.length + archivos}</span>}</button>)}</div>
+      {section === 'seguimiento' && <><CambiarEstado key={application.id + application.status} application={application} onSave={onSaveStatus} />{application.discardReason && <p className="rec-nota">Motivo del descarte: {application.discardReason}</p>}<SeguimientoPostulacion activityService={activityService} db={db} session={session} application={application} /></>}
+      {section === 'videos' && (renderVideos ? renderVideos(() => setSection('perfil')) : <p className="rec-nota">No hay videos disponibles.</p>)}
+      {section === 'perfil' && <>
       <div className="rec-columnas">
         <div className="rec-bloque">
           <h3 className="rec-etiqueta">Datos deportivos</h3>
@@ -212,11 +173,11 @@ export default function DetallePostulacion({ application, enFicha, bloqueado, on
         <div className="rec-bloque">
           <h3 className="rec-etiqueta">Contacto</h3>
           <dl>
-            <Dato etiqueta="Jugador" valor={correo} />
+            <Dato etiqueta="Correo del jugador" valor={correo ? <a className="underline break-all" href={`mailto:${encodeURIComponent(correo)}`}>{correo}</a> : null} />
             {guardian && <Dato etiqueta="Apoderado" valor={guardian.name || null} />}
             {guardian && <Dato etiqueta="Teléfono" valor={telefono} />}
           </dl>
-          <p className="rec-nota">Los datos de contacto se muestran parcialmente.</p>
+          <p className="rec-nota">{guardian?.phone ? 'El teléfono del apoderado se muestra parcialmente.' : 'Usa el correo para contactar al postulante.'}</p>
         </div>
       </div>
 
@@ -227,38 +188,8 @@ export default function DetallePostulacion({ application, enFicha, bloqueado, on
         </div>
       )}
 
-      <div className="rec-bloque rec-separado">
-        <h3 className="rec-etiqueta">Videos adjuntos</h3>
-        {enlaces.length + archivos === 0 ? (
-          <p className="rec-nota">No adjuntó videos.</p>
-        ) : (
-          <ul className="rec-videos">
-            {enlaces.map(({ valor, url }) => (
-              <li key={valor}>
-                <span className="rec-play" aria-hidden="true">▶</span>
-                <div>
-                  <a href={url.href} target="_blank" rel="noopener noreferrer">{url.hostname.replace(/^www\./, '')}{url.pathname === '/' ? '' : url.pathname}</a>
-                  <span>Enlace de video</span>
-                  {parseYouTubeUrl(valor) && <><a href={url.href} target="_blank" rel="noopener noreferrer"><img style={{width:180, borderRadius:10}} src={`https://i.ytimg.com/vi/${parseYouTubeUrl(valor).videoId}/hqdefault.jpg`} alt="Vista previa del video de YouTube" loading="lazy" referrerPolicy="no-referrer" /></a><Link className="players-button-secondary" to="/analizar" state={{ recruitmentVideo: { url: parseYouTubeUrl(valor).url, playerId: application.playerId ?? '' } }}>Revisar y analizar video</Link><span>Se envía a la cola solo cuando confirmas el análisis.</span></>}
-                </div>
-              </li>
-            ))}
-            {Array.from({ length: archivos }, (_, i) => (
-              <li key={`archivo-${i}`}>
-                <span className="rec-play" aria-hidden="true">▶</span>
-                <div>
-                  <strong>Video adjunto {archivos > 1 ? i + 1 : ''}</strong>
-                  <span>Archivo subido por el jugador</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="rec-separado">
-        <Notas key={application.id} application={application} onSaveNotes={onSaveNotes} />
-      </div>
+      <div className="rec-bloque rec-separado"><h3 className="rec-etiqueta">Videos</h3><p className="rec-nota">{enlaces.length + archivos ? (enlaces.length + archivos) + ' videos disponibles. Revísalos en la sección Videos.' : 'No adjuntó videos.'}</p></div>
+      </>}
     </article>
   )
 }

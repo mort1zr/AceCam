@@ -1,4 +1,4 @@
-import { doc, getDocFromServer, setDoc } from 'firebase/firestore'
+import { doc, getDocFromServer, serverTimestamp, setDoc } from 'firebase/firestore'
 import { COLLECTIONS } from '../schema.js'
 
 const sourceRef = (db, orgId) => doc(db, COLLECTIONS.orgs, orgId, 'recruitmentIntegrations', 'googleForms')
@@ -38,4 +38,11 @@ export function googleFormsSource({ formUrl, sheetUrl }) {
 
 export function googleSheetUrl({ spreadsheetId, sheetId }) {
   return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit#gid=${sheetId}`
+}
+
+const syncRef = (db, orgId) => doc(db, COLLECTIONS.orgs, orgId, 'recruitmentIntegrations', 'googleForms', 'syncStatus', 'latest')
+export async function loadGoogleFormsSync(db, orgId) { return (await getDocFromServer(syncRef(db, orgId))).data() ?? null }
+export async function recordGoogleFormsSync(db, orgId, uid, result) {
+  await setDoc(syncRef(db, orgId), { at: serverTimestamp(), by: uid, imported: result.imported, existing: result.existing, completedLinks: result.completedLinks ?? 0, invalid: result.invalidRows.length, failed: result.failed.length })
+  return loadGoogleFormsSync(db, orgId)
 }

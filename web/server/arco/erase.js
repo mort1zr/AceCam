@@ -44,9 +44,10 @@ export function createEraser({ db, auth, bucket = null, container = null }) {
       for (const request of await docsWhere('privacyRequests', 'subjectId', user.id)) plan.documents.push(request.ref.path)
       plan.authUids.push(user.id)
     }
-    for (const collection of ['invites', 'applications']) {
+    for (const collection of ['invites']) {
       for (const doc of await docsWhere(collection, 'orgId', orgId)) plan.documents.push(doc.ref.path)
     }
+    for (const application of await docsWhere('applications', 'orgId', orgId)) plan.recursive.push(application.ref.path)
     // Los jugadores tienen su foto de perfil en la subcolección media: se borran con ella.
     for (const player of await docsWhere('players', 'orgId', orgId)) plan.recursive.push(player.ref.path)
     // Los partidos tienen subcolecciones (coachNotes): se borran con todo lo que cuelga de ellos.
@@ -71,7 +72,7 @@ export function createEraser({ db, auth, bucket = null, container = null }) {
       if (SAFE_ID.test(orgId ?? '')) plan.prefixes.push(`orgs/${orgId}/matches/${match.id}/`)
     }
     for (const application of await docsWhere('applications', 'playerId', playerId)) {
-      plan.documents.push(application.ref.path)
+      plan.recursive.push(application.ref.path)
       const orgId = application.get('orgId')
       if (SAFE_ID.test(orgId ?? '')) plan.prefixes.push(`orgs/${orgId}/applications/${application.id}/`)
     }
@@ -84,7 +85,12 @@ export function createEraser({ db, auth, bucket = null, container = null }) {
     const plan = emptyPlan({ type: 'application', id: applicationId })
     const application = await db.doc(`applications/${applicationId}`).get()
     if (!application.exists) return plan
-    plan.documents.push(application.ref.path)
+    plan.recursive.push(application.ref.path)
+    for (const match of await docsWhere('matches', 'applicationId', applicationId)) {
+      plan.recursive.push(match.ref.path)
+      const matchOrg = match.get('orgId')
+      if (SAFE_ID.test(matchOrg ?? '')) plan.prefixes.push(`orgs/${matchOrg}/matches/${match.id}/`)
+    }
     const orgId = application.get('orgId')
     if (SAFE_ID.test(orgId ?? '')) plan.prefixes.push(`orgs/${orgId}/applications/${applicationId}/`)
     return plan

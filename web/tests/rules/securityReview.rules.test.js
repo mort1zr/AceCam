@@ -1,3 +1,4 @@
+import { updateApplicationStatus } from '../../src/panel/lib/applicationStatus.js'
 // Correcciones de la revisión de reglas (PCIT-217, parte de PCIT-67).
 // Ver docs/PCIT-67-seguridad-de-datos.md, sección 4. Ejecutar con: npm run test:rules
 
@@ -51,9 +52,8 @@ const manualApplication = overrides => ({
 
 describe('revisión de reglas · postulaciones (PCIT-217)', () => {
   it('el equipo avanza el estado, firma la revisión y escribe sus notas', async () => {
-    await assertSucceeds(updateDoc(doc(coachDb(), 'applications/app-a'), {
-      status: 'en revisión', reviewedBy: 'coach-a', internalNotes: 'Buen saque.', updatedAt: serverTimestamp(),
-    }))
+    await assertSucceeds(updateApplicationStatus(coachDb(), { uid: 'coach-a', orgId: 'org-a' }, { id: 'app-a', status: 'nueva' }, 'en revisión'))
+    await assertSucceeds(updateDoc(doc(coachDb(), 'applications/app-a'), { internalNotes: 'Buen saque.', updatedAt: serverTimestamp() }))
   })
 
   it('el equipo no reescribe los datos que envió la persona ni su apoderado', async () => {

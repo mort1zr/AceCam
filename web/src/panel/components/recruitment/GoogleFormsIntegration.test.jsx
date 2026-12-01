@@ -13,6 +13,7 @@ vi.mock('../../lib/services/googleFormsSource.js', async importOriginal => ({
   ...await importOriginal(),
   loadGoogleFormsSource: vi.fn(),
   saveGoogleFormsSource: vi.fn(),
+  loadGoogleFormsSync: vi.fn(async () => null), recordGoogleFormsSync: vi.fn(async () => null),
 }))
 
 afterEach(() => {
@@ -47,7 +48,7 @@ it('registra la pestaña, autoriza Google e importa las respuestas válidas', as
   await user.click(screen.getByRole('button', { name: 'Guardar enlaces' }))
   expect(sourceService.saveGoogleFormsSource).toHaveBeenCalledWith(db, 'org-a', source)
   await user.click(await screen.findByRole('button', { name: 'Sincronizar con Google Sheets' }))
-  expect(await screen.findByText('Nuevas: 1. Ya importadas: 0. Filas para revisar: 1.')).toBeTruthy()
+  expect(await screen.findByText('Nuevas: 1. Sin cambios: 0. Enlaces completados: 0. Filas para revisar: 1.')).toBeTruthy()
   expect(screen.getByText(/Fila 3.*autorización/)).toBeTruthy()
   expect(google.authorizeGoogleSheets).toHaveBeenCalledWith(oauth, 'acecam.apps.googleusercontent.com')
   expect(google.readGoogleSheet).toHaveBeenCalledWith(source, 'token-temporal', expect.any(AbortSignal))
