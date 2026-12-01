@@ -55,6 +55,7 @@ def test_application_rejects_a_different_match_input_path(tmp_path):
 
 def test_worker_finishes_video_without_changing_the_application():
     from types import SimpleNamespace
+
     from worker.firebase_backend import FirestoreMatchStore
 
     updates = []
