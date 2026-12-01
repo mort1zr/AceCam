@@ -23,6 +23,7 @@ export const VIDEO_IMPORT_MESSAGES = Object.freeze({
   'import/youtube-live': 'Espera a que termine la transmisión o usa un video ya grabado.',
   'import/youtube-format': 'Este video de YouTube no ofrece un MP4 compatible. Prueba otro enlace o un archivo.',
   'import/youtube-service': 'El servicio de YouTube no está disponible ahora. Inténtalo más tarde o usa un archivo.',
+  'import/youtube-blocked': 'YouTube no dejó descargar el video desde nuestro servidor. Por ahora, descárgalo y usa "Subir archivo".',
 })
 
 export function isStorageVideoPath(value) {
