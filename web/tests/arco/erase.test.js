@@ -154,6 +154,20 @@ describe('borrado ARCO (PCIT-221)', () => {
     expect(await exists('players/p-a1')).toBe(true)
   })
 
+  it('borra comentarios, historial y análisis de una postulación sin eliminar al jugador', async () => {
+    await db.doc('applications/app-a/comments/comment-1').set({ text: 'Evaluación del equipo' })
+    await db.doc('applications/app-a/history/event-1').set({ kind: 'estado' })
+    await db.doc('matches/m-a1').update({ applicationId: 'app-a', sourceUrl: 'https://youtu.be/l7ShweLhjEs' })
+    await eraser.execute(await eraser.planApplication('app-a'), { dryRun: false })
+    for (const path of ['applications/app-a', 'applications/app-a/comments/comment-1', 'applications/app-a/history/event-1', 'matches/m-a1', 'matches/m-a1/coachNotes/coach-a']) expect(await exists(path), path).toBe(false)
+    for (const name of [VIDEOS[0], VIDEOS[1], VIDEOS[3]]) {
+      expect(await inFirebase(name), name).toBe(false)
+      expect(await inAzure(name), name).toBe(false)
+    }
+    expect(await exists('players/p-a1')).toBe(true)
+    expect(await exists('matches/m-a2')).toBe(true)
+  })
+
   it('un miembro: cuenta, ficha, notas privadas e invitación; los partidos que creó se quedan', async () => {
     const report = await eraser.execute(await eraser.planUser('coach-a'), { dryRun: false })
     expect(report.authUids).toEqual(['coach-a'])

@@ -8,14 +8,16 @@ import { PlanVistaContexto } from '../context/PlanVistaContext.js'
 import { usePlayers } from '../hooks/usePlayers.js'
 import { createApplicationAnalysisService } from '../lib/services/applicationAnalysis.js'
 import { createFirestorePlayersService } from '../lib/services/firestorePlayersService.js'
+import { addApplicationComment } from '../lib/services/applicationActivity.js'
 import Reclutamiento from './Reclutamiento.jsx'
 
+vi.mock('../lib/services/applicationActivity.js', () => ({ loadApplicationActivity: vi.fn(async () => ({ comments: [], history: [], names: {} })), addApplicationComment: vi.fn(async () => {}) }))
 vi.mock('firebase/firestore', () => ({
   collection: vi.fn(() => 'applications'),
   where: vi.fn(() => 'org-filter'),
   query: vi.fn(() => 'org-applications'),
   onSnapshot: vi.fn(() => vi.fn()),
-  doc: vi.fn((_, collection, id) => `${collection}/${id}`),
+  doc: vi.fn((_, collection, id) => id === undefined ? { id: 'event-1' } : `${collection}/${id}`),
   runTransaction: vi.fn(),
   updateDoc: vi.fn(async () => {}),
   serverTimestamp: vi.fn(() => 'server-time'),
@@ -83,10 +85,10 @@ describe('Bandeja de reclutamiento', () => {
     expect(item('Andrés Díaz')).toBeNull()
     await user.clear(search)
     await user.type(search, 'lima')
-    await user.click(screen.getByRole('tab', { name: /^En revisión/ }))
+    await user.click(screen.getByRole('button', { name: /^En revisión/ }))
     expect(item('Andrés Díaz')).toBeTruthy()
     expect(item('Lucía Pérez')).toBeNull()
-    await user.click(screen.getByRole('tab', { name: /^Contactada/ }))
+    await user.click(screen.getByRole('button', { name: /^Contactada/ }))
     expect(screen.getByText('No hay coincidencias')).toBeTruthy()
   })
 
@@ -122,6 +124,14 @@ describe('Bandeja de reclutamiento', () => {
     expect(screen.getByText('Aún no llegan postulaciones')).toBeTruthy()
   })
 
+  it('muestra el correo completo con un enlace para contactar al postulante', async () => {
+    const user = userEvent.setup()
+    render(page())
+    publish(application('correo', 'Lucía Pérez', 'Lima', 'nueva', session.orgId, { email: 'lucia@example.test' }))
+    await user.click(screen.getByRole('button', { name: 'Postulación de Lucía Pérez' }))
+    expect(screen.getByRole('link', { name: 'lucia@example.test' }).getAttribute('href')).toBe('mailto:lucia%40example.test')
+  })
+
   it('identifica en la bandeja un video confirmado sin mostrar su ruta', () => {
     render(page())
     const path = 'orgs/equipo-a/applications/1/video.mp4'
@@ -138,10 +148,13 @@ describe('Bandeja de reclutamiento', () => {
       source: 'google-forms', videoLinks: ['https://youtu.be/l7ShweLhjEs'],
     }))
     await user.click(screen.getByRole('button', { name: 'Postulación de Postulante Google' }))
+    const linkService = { subscribe: rows => { rows([]); return () => {} }, enqueueLink: vi.fn() }
+    createApplicationAnalysisService.mockReturnValueOnce(linkService)
+    await user.click(screen.getByRole('button', { name: 'Ver videos de Postulante Google' }))
     const link = screen.getByRole('link', { name: 'youtu.be/l7ShweLhjEs' })
     expect(link.getAttribute('href')).toBe('https://youtu.be/l7ShweLhjEs')
     expect(link.getAttribute('rel')).toBe('noopener noreferrer')
-    expect(createApplicationAnalysisService).not.toHaveBeenCalled()
+    expect(linkService.enqueueLink).not.toHaveBeenCalled()
     expect(runTransaction).not.toHaveBeenCalled()
     expect(updateDoc).not.toHaveBeenCalled()
   })
@@ -165,8 +178,9 @@ describe('Bandeja de reclutamiento', () => {
     const submit = await screen.findByRole('button', { name: 'Analizar video', exact: true })
     expect(submit.disabled).toBe(true)
     await user.selectOptions(screen.getByLabelText('Posición del postulante en el video 1'), 'arriba')
+    await user.type(screen.getByLabelText('Fecha del video'), '2026-11-01')
     await user.click(submit)
-    expect(enqueue).toHaveBeenCalledExactlyOnceWith(path, 'arriba')
+    expect(enqueue).toHaveBeenCalledExactlyOnceWith(path, 'arriba', '2026-11-01')
     act(() => receive([{ id: 'm-1', videoPath: path, status: 'error', errorMessage: 'No se detectó la cancha.' }]))
     expect(screen.getByRole('alert').textContent).toBe('No se detectó la cancha.')
     await user.click(screen.getByRole('button', { name: 'Reintentar', exact: true }))
@@ -178,7 +192,7 @@ describe('Bandeja de reclutamiento', () => {
     expect(screen.getByText('23 s')).toBeTruthy()
     expect(screen.getByText('Golpes medidos').nextElementSibling.textContent).toBe('2')
     expect(screen.getByText('24 m')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Analizar enlaces' }).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Analizar enlaces' })).toBeNull()
   })
 
   it('espera el plan y no consulta postulaciones con Básico', () => {
@@ -193,19 +207,20 @@ describe('Bandeja de reclutamiento', () => {
     const user = userEvent.setup()
     const transaction = {
       get: vi.fn(async () => application('1', 'Lucía Pérez', 'Lima', 'nueva')),
-      update: vi.fn(),
+      update: vi.fn(), set: vi.fn(),
     }
     runTransaction.mockImplementationOnce((_, update) => update(transaction))
     render(page())
     publish(application('1', 'Lucía Pérez', 'Lima', 'nueva'))
 
+    await user.click(screen.getByRole('button', { name: 'Seguimiento', exact: true }))
     const group = within(screen.getByRole('group', { name: 'Estado de Lucía Pérez' }))
-    expect(group.getAllByRole('button').filter((button) => !button.disabled).map((button) => button.textContent)).toEqual(['En revisión'])
+    expect(group.getAllByRole('button').filter((button) => !button.disabled).map((button) => button.textContent)).toEqual(['En revisión', 'Descartada'])
     await user.click(group.getByRole('button', { name: 'En revisión' }))
     await user.click(screen.getByRole('button', { name: 'Guardar estado de Lucía Pérez' }))
     expect(await screen.findByText('Se guardó el estado de Lucía Pérez: en revisión.')).toBeTruthy()
     expect(transaction.update).toHaveBeenCalledExactlyOnceWith('applications/1', {
-      status: 'en revisión', reviewedBy: session.uid, updatedAt: 'server-time',
+      status: 'en revisión', discardReason: null, reviewedBy: session.uid, updatedAt: 'server-time', lastEventId: 'event-1',
     })
     publish(application('1', 'Lucía Pérez', 'Lima', 'en revisión'))
     expect(screen.getByRole('button', { name: 'En revisión', pressed: true })).toBeTruthy()
@@ -220,25 +235,23 @@ describe('Bandeja de reclutamiento', () => {
     runTransaction.mockImplementationOnce((_, update) => update(transaction))
     render(page())
     publish(application('1', 'Lucía Pérez', 'Lima', 'nueva'))
-    await user.click(screen.getByRole('button', { name: 'En revisión' }))
+    await user.click(screen.getByRole('button', { name: 'Seguimiento', exact: true }))
+    await user.click(screen.getByRole('button', { name: 'En revisión', exact: true }))
     await user.click(screen.getByRole('button', { name: 'Guardar estado de Lucía Pérez' }))
     expect((await screen.findByRole('alert')).textContent).toContain('cambió en otra sesión')
     expect(transaction.update).not.toHaveBeenCalled()
   })
 
-  it('guarda las notas internas sin tocar el estado', async () => {
+  it('añade comentarios con autor sin sobrescribir notas ni cambiar el estado', async () => {
     const user = userEvent.setup()
     render(page())
     publish(application('1', 'Lucía Pérez', 'Lima', 'nueva', session.orgId, { internalNotes: 'Antes' }))
-    const notes = screen.getByRole('textbox', { name: 'Notas internas' })
-    expect(notes.value).toBe('Antes')
-    const save = screen.getByRole('button', { name: 'Guardar notas' })
-    expect(save.disabled).toBe(true)
-    await user.clear(notes)
-    await user.type(notes, 'Buen saque')
-    await user.click(save)
-    expect(updateDoc).toHaveBeenCalledExactlyOnceWith('applications/1', { internalNotes: 'Buen saque', updatedAt: 'server-time' })
-    expect(await screen.findByText('Notas guardadas.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Seguimiento', exact: true }))
+    await user.type(screen.getByLabelText('Comentario para el equipo'), 'Buen saque')
+    await user.click(screen.getByRole('button', { name: 'Añadir comentario' }))
+    expect(addApplicationComment).toHaveBeenCalledWith(db, session.uid, '1', 'Buen saque')
+    expect(updateDoc).not.toHaveBeenCalled()
+    expect(await screen.findByText('Comentario guardado.')).toBeTruthy()
   })
 
   it('reutiliza la ficha de alta con los datos de la postulación y exige autorización', async () => {
@@ -278,4 +291,30 @@ describe('Bandeja de reclutamiento', () => {
     await user.click(screen.getByRole('button', { name: 'Ver ficha de Lucía Pérez' }))
     expect(screen.getByRole('heading', { name: 'Ficha de Lucia Perez' })).toBeTruthy()
   })
+})
+
+it('mantiene el detalle en la página visible al avanzar la bandeja', async () => {
+  render(page())
+  publish(...Array.from({ length: 11 }, (_, index) => application(String(index), 'Persona ' + index, 'Lima', 'nueva')))
+  expect(screen.getByRole('heading', { name: 'Persona 0' })).toBeTruthy()
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Siguiente' }))
+  expect(screen.getByRole('heading', { name: 'Persona 10' })).toBeTruthy()
+  expect(screen.queryByRole('heading', { name: 'Persona 0' })).toBeNull()
+})
+
+it('el análisis de YouTube espera una confirmación con posición y fecha', async () => {
+  const enqueueLink = vi.fn(async () => {})
+  createApplicationAnalysisService.mockReturnValueOnce({ supportsLinks: true, enqueueLink, subscribe: receive => { receive([]); return () => {} } })
+  usePlayers.mockReturnValue({ rows: [{ id: 'player' }], loading: false })
+  render(page())
+  publish(application('app', 'Postulante con video', 'Lima', 'en revisión', session.orgId, { playerId: 'player', videoLinks: ['https://youtu.be/l7ShweLhjEs'] }))
+  const user = userEvent.setup()
+  await user.click(screen.getByRole('button', { name: 'Ver videos de Postulante con video' }))
+  expect(enqueueLink).not.toHaveBeenCalled()
+  const analyze = screen.getByRole('button', { name: 'Analizar video', exact: true })
+  expect(analyze.disabled).toBe(true)
+  await user.selectOptions(screen.getByLabelText('Posición del postulante en el video 1'), 'abajo')
+  await user.type(screen.getByLabelText('Fecha del video'), '2026-11-01')
+  await user.click(analyze)
+  expect(enqueueLink).toHaveBeenCalledWith('https://youtu.be/l7ShweLhjEs', 'abajo', '2026-11-01', expect.objectContaining({ signal: expect.any(AbortSignal) }))
 })

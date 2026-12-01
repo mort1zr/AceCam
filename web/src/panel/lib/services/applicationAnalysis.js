@@ -1,11 +1,11 @@
-import { collection, doc, onSnapshot, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
+import { collection, doc, getDoc, onSnapshot, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
 import { hashAnalysisSignature } from '../analysis.js'
-import { localDateString } from '../players.js'
+import { isValidBirthDate, localDateString } from '../players.js'
 import { COLLECTIONS, MATCH_STATUS, PLAYER_POSITIONS } from '../schema.js'
 import { nextUsage, usageRef } from '../usage.js'
-import { checkQuota } from './firestoreAnalysisService.js'
+import { createFirestoreAnalysisService, checkQuota } from './firestoreAnalysisService.js'
 
-export function createApplicationAnalysisService({ db, orgId, uid, role, applicationId }) {
+export function createApplicationAnalysisService({ db, orgId, uid, role, applicationId, uploadVideo, importVideo, maxBytes }) {
   const matches = collection(db, COLLECTIONS.matches)
   const applicationRef = doc(db, COLLECTIONS.applications, applicationId)
   const organization = doc(db, COLLECTIONS.orgs, orgId)
@@ -15,7 +15,16 @@ export function createApplicationAnalysisService({ db, orgId, uid, role, applica
       (role === 'admin' || match.createdBy === uid)
   }
 
+  const linkService = typeof importVideo === 'function' && typeof uploadVideo === 'function' && Number.isFinite(maxBytes)
+    ? createFirestoreAnalysisService({ db, orgId, actorId: uid, role, uploadVideo, importVideo, maxBytes, applicationId }) : null
   return {
+    supportsLinks: linkService?.supportsYouTube === true,
+    async enqueueLink(url, playerPosition, matchDate, options = {}) {
+      if (!linkService?.supportsYouTube) throw new Error('La importación de YouTube no está disponible. Puedes revisar el enlace sin analizarlo.')
+      const application = (await getDoc(applicationRef)).data()
+      const requestId = 'app-link-' + await hashAnalysisSignature(JSON.stringify([orgId, applicationId, url]))
+      return linkService.enqueue({ playerId: application?.playerId, playerPosition, matchDate, opponent: 'Video de postulación', sourceType: 'link', url }, { ...options, requestId })
+    },
     subscribe(onRows, onError) {
       const filters = [where('orgId', '==', orgId), where('applicationId', '==', applicationId)]
       if (role !== 'admin') filters.push(where('createdBy', '==', uid))
@@ -23,8 +32,9 @@ export function createApplicationAnalysisService({ db, orgId, uid, role, applica
         onRows(snapshot.docs.map((row) => ({ ...row.data(), id: row.id })).filter(canAccess))
       }, onError)
     },
-    async enqueue(videoPath, playerPosition) {
+    async enqueue(videoPath, playerPosition, matchDate) {
       if (!PLAYER_POSITIONS.includes(playerPosition)) throw new Error('Indica si el postulante aparece arriba o abajo.')
+      if (matchDate && !isValidBirthDate(matchDate)) throw new Error('Indica una fecha de video válida, anterior o igual a hoy.')
       const base = `orgs/${orgId}/applications/${applicationId}/video`
       if (videoPath !== base + '.mp4' && videoPath !== base + '.mov') throw new Error('El video de esta postulación no está disponible.')
       const matchId = 'app-' + await hashAnalysisSignature(JSON.stringify([orgId, applicationId, videoPath]))
@@ -50,7 +60,7 @@ export function createApplicationAnalysisService({ db, orgId, uid, role, applica
         checkQuota(await transaction.get(organization), counter)
         transaction.set(matchRef, {
           orgId, applicationId, playerId: application.playerId, playerPosition, videoPath,
-          opponent: 'Video de postulación', matchDate: localDateString(date),
+          opponent: 'Video de postulación', matchDate: matchDate || localDateString(date),
           status: MATCH_STATUS.queued, createdAt: serverTimestamp(), createdBy: uid,
         })
         transaction.set(usage, nextUsage(counter.data(), matchId, serverTimestamp()))

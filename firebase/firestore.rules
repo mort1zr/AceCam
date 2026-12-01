@@ -545,11 +545,15 @@ service cloud.firestore {
     // ---------- matches/{matchId} ----------
     // La web crea el partido 'en cola'; el worker (Admin SDK) lo procesa.
 
-    function validApplicationMatch(data) {
+    function validApplicationMatch(data, matchId) {
       let application = get(/databases/$(database)/documents/applications/$(data.applicationId)).data;
       return application.orgId == data.orgId && application.playerId == data.playerId
-        && data.videoPath in application.videoPaths
-        && data.videoPath.matches('^orgs/' + data.orgId + '/applications/' + data.applicationId + '/video[.](mp4|mov)$');
+        && application.status != 'descartada'
+        && (('sourceUrl' in data)
+          ? data.sourceUrl in application.get('videoLinks', [])
+            && data.videoPath.matches('^orgs/' + data.orgId + '/matches/' + matchId + '/video[.](mp4|mov)$')
+          : data.videoPath in application.get('videoPaths', [])
+            && data.videoPath.matches('^orgs/' + data.orgId + '/applications/' + data.applicationId + '/video[.](mp4|mov)$'));
     }
 
     match /matches/{matchId} {
@@ -562,7 +566,7 @@ service cloud.firestore {
              'createdBy', 'createdAt', 'status'])
         && request.resource.data.keys().hasOnly([
              'orgId', 'playerId', 'playerPosition', 'opponent', 'tournament', 'matchDate', 'result',
-             'surface', 'videoPath', 'inputFingerprint', 'applicationId', 'createdBy', 'createdAt', 'status',
+             'surface', 'videoPath', 'inputFingerprint', 'applicationId', 'sourceUrl', 'createdBy', 'createdAt', 'status',
              'startedAt', 'finishedAt', 'errorMessage', 'workerVersion', 'statistics'])
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
@@ -584,11 +588,12 @@ service cloud.firestore {
         && optionalText(request.resource.data, 'tournament', 120)
         && optionalText(request.resource.data, 'result', 120)
         && optionalIn(request.resource.data, 'surface', ['arcilla', 'dura', 'césped', 'otra'])
+        && (!('sourceUrl' in request.resource.data) || 'applicationId' in request.resource.data)
         && request.resource.data.videoPath is string
         && (('applicationId' in request.resource.data)
           ? request.resource.data.applicationId is string
             && request.resource.data.applicationId.matches('^[A-Za-z0-9_-]{1,128}$')
-            && validApplicationMatch(request.resource.data)
+            && validApplicationMatch(request.resource.data, matchId)
           : request.resource.data.videoPath.matches(
             '^orgs/' + request.resource.data.orgId + '/matches/' + matchId + '/video[.](mp4|mov)$'))
         // Cada partido nuevo cuenta como un análisis del mes (PCIT-41).
@@ -736,7 +741,9 @@ service cloud.firestore {
     function validGoogleApplication(data) {
       return canInvite(data.orgId)
         && data.keys().hasOnly(['orgId', 'source', 'status', 'fullName', 'birthDate', 'city',
-            'email', 'graduationYear', 'academy', 'guardian', 'message', 'consent', 'createdAt', 'videoLinks'])
+            'email', 'graduationYear', 'academy', 'guardian', 'message', 'consent', 'createdAt', 'videoLinks', 'sourceSubmittedDate', 'importedAt'])
+        && (!('sourceSubmittedDate' in data) || isIsoDate(data.sourceSubmittedDate))
+        && (!('importedAt' in data) || data.importedAt == request.time)
         && data.source == 'google-forms'
         && validApplicationContactFields(data)
         && publicVideoLinks(data)
@@ -746,22 +753,65 @@ service cloud.firestore {
 
     function validApplicationTransition(from, to) {
       return from == to
-        || (from == 'nueva' && to == 'en revisión')
-        || (from == 'en revisión' && to == 'analizada')
+        || (from == 'nueva' && to in ['en revisión', 'descartada'])
+        || (from == 'en revisión' && to in ['analizada', 'contactada', 'descartada'])
         || (from == 'analizada' && to in ['contactada', 'descartada'])
-        || (from == 'contactada' && to == 'descartada');
+        || (from == 'contactada' && to == 'descartada')
+        || (from == 'descartada' && to == 'en revisión');
     }
 
     // PCIT-254: completar solo enlaces faltantes de una importación de Google anterior.
     function canCompleteGoogleApplicationLinks(applicationId) {
+      let next = request.resource.data;
       return isGoogleApplicationId(applicationId)
         && resource.data.get('source', '') == 'google-forms'
         && canInvite(resource.data.orgId)
-        && resource.data.get('videoLinks', []).size() == 0
-        && request.resource.data.get('videoLinks', []).size() > 0
-        && publicVideoLinks(request.resource.data)
-        && onlyChanges(['videoLinks', 'updatedAt'])
-        && request.resource.data.updatedAt == request.time;
+        && onlyChanges(['videoLinks', 'sourceSubmittedDate', 'importedAt', 'updatedAt'])
+        && (next.get('videoLinks', []) == resource.data.get('videoLinks', [])
+          || (resource.data.get('videoLinks', []).size() == 0 && publicVideoLinks(next)))
+        && (next.get('sourceSubmittedDate', null) == resource.data.get('sourceSubmittedDate', null)
+          || (!('sourceSubmittedDate' in resource.data) && isIsoDate(next.sourceSubmittedDate)))
+        && (next.get('importedAt', null) == resource.data.get('importedAt', null)
+          || (!('importedAt' in resource.data) && next.importedAt == resource.data.createdAt))
+        && next.updatedAt == request.time;
+    }
+
+    function applicationReviewState(data) {
+      return { 'status': data.status, 'reviewerId': data.get('reviewerId', null), 'discardReason': data.get('discardReason', null) };
+    }
+
+    function validApplicationReviewEvent(applicationId, eventId, event) {
+      let path = /databases/$(database)/documents/applications/$(applicationId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return inOrg(before.orgId)
+        && event.keys().hasOnly(['kind', 'actorId', 'createdAt', 'before', 'after', 'reason'])
+        && event.actorId == request.auth.uid && event.createdAt == request.time
+        && after.lastEventId == eventId && after.updatedAt == request.time
+        && event.before == applicationReviewState(before) && event.after == applicationReviewState(after)
+        && event.before != event.after && isText(event.reason, 0, 500)
+        && event.kind in ['estado', 'responsable']
+        && (!(before.status == 'descartada' || after.status == 'descartada') || event.kind != 'estado' || isText(event.reason, 5, 500))
+        && (after.status != 'descartada' || event.kind != 'estado' || after.discardReason == event.reason);
+    }
+
+    function canUpdateApplicationReview(applicationId) {
+      let next = request.resource.data;
+      let event = /databases/$(database)/documents/applications/$(applicationId)/history/$(next.lastEventId);
+      return inOrg(resource.data.orgId)
+        && onlyChanges(['status', 'reviewerId', 'discardReason', 'reviewedBy', 'updatedAt', 'lastEventId'])
+        && next.reviewedBy == request.auth.uid && next.updatedAt == request.time
+        && !exists(event) && existsAfter(event)
+        && ((getAfter(event).data.kind == 'estado'
+          && next.status != resource.data.status && validApplicationTransition(resource.data.status, next.status)
+          && next.get('reviewerId', null) == resource.data.get('reviewerId', null)
+          && (next.status == 'descartada' ? isText(next.discardReason, 5, 500) : next.get('discardReason', null) == null))
+          || (getAfter(event).data.kind == 'responsable'
+            && next.status == resource.data.status
+            && next.get('discardReason', null) == resource.data.get('discardReason', null)
+            && next.get('reviewerId', null) != resource.data.get('reviewerId', null)
+            && next.get('reviewerId', null) in [null, request.auth.uid]
+            && (resource.data.get('reviewerId', null) in [null, request.auth.uid] || isAdmin())));
     }
 
     function canLinkApplicationPlayer() {
@@ -790,20 +840,39 @@ service cloud.firestore {
       allow create: if !isGoogleApplicationId(applicationId) && validPublicApplication(request.resource.data);
       allow create: if isGoogleApplicationId(applicationId) && validGoogleApplication(request.resource.data);
 
-      // PCIT-217: el equipo solo cambia el estado y sus notas. Los datos que envió la
-      // persona (contacto, apoderado, videos, autorización) no se reescriben, salvo
-      // completar enlaces ausentes de Google mediante la comprobación específica.
-      allow update: if (inOrg(resource.data.orgId)
-        && onlyChanges(['status', 'internalNotes', 'reviewedBy', 'updatedAt'])
-        && request.resource.data.status in ['nueva', 'en revisión', 'analizada', 'contactada', 'descartada']
-        && validApplicationTransition(resource.data.status, request.resource.data.status)
-        && optionalText(request.resource.data, 'internalNotes', 2000)
-        && request.resource.data.get('reviewedBy', null) in [resource.data.get('reviewedBy', null), request.auth.uid])
-        || canCompleteGoogleApplicationLinks(applicationId);
+      // Las nuevas decisiones se registran junto a su historial.
+      allow update: if inOrg(resource.data.orgId) && onlyChanges(['internalNotes', 'updatedAt'])
+        && optionalText(request.resource.data, 'internalNotes', 2000) && request.resource.data.updatedAt == request.time;
+      allow update: if canUpdateApplicationReview(applicationId) || canCompleteGoogleApplicationLinks(applicationId);
+      match /history/{eventId} {
+        allow read: if inOrg(get(/databases/$(database)/documents/applications/$(applicationId)).data.orgId);
+        allow create: if validApplicationReviewEvent(applicationId, eventId, request.resource.data);
+        allow update, delete: if false;
+      }
+      match /comments/{commentId} {
+        allow read: if inOrg(get(/databases/$(database)/documents/applications/$(applicationId)).data.orgId);
+        allow create: if inOrg(get(/databases/$(database)/documents/applications/$(applicationId)).data.orgId)
+          && request.resource.data.keys().hasOnly(['authorId', 'text', 'createdAt'])
+          && request.resource.data.authorId == request.auth.uid
+          && isText(request.resource.data.text, 1, 2000) && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
 
       allow update: if inOrg(resource.data.orgId) && canLinkApplicationPlayer();
 
       allow delete: if inOrg(resource.data.orgId);
+    }
+    match /orgs/{orgId}/recruitmentIntegrations/googleForms/syncStatus/latest {
+      allow read: if canInvite(orgId);
+      allow create, update: if canInvite(orgId)
+        && request.resource.data.keys().hasOnly(['at', 'by', 'imported', 'existing', 'completedLinks', 'invalid', 'failed'])
+        && request.resource.data.at == request.time && request.resource.data.by == request.auth.uid
+        && request.resource.data.imported is int && request.resource.data.imported >= 0
+        && request.resource.data.existing is int && request.resource.data.existing >= 0
+        && request.resource.data.completedLinks is int && request.resource.data.completedLinks >= 0
+        && request.resource.data.invalid is int && request.resource.data.invalid >= 0
+        && request.resource.data.failed is int && request.resource.data.failed >= 0;
+      allow delete: if false;
     }
   }
 }

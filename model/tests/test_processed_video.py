@@ -36,7 +36,39 @@ def test_application_video_uses_its_private_input_and_the_match_output_path(tmp_
     storage = OutputStorage({source: b"source"})
     assert run_once(store, storage, annotated, tmp_path, version="test") == ("m1", "listo")
     assert store.matches["m1"]["processedVideoPath"] == "orgs/org1/matches/m1/processed.mp4"
+
     assert storage.files[source] == b"source"
+
+
+def test_youtube_application_accepts_only_its_match_input_path(tmp_path):
+    source = "orgs/org1/matches/m1/video.mp4"
+    store = OutputStore({"m1": queued_match(applicationId="a1", sourceUrl="https://youtu.be/l7ShweLhjEs", videoPath=source)})
+    storage = OutputStorage({source: b"source"})
+    assert run_once(store, storage, annotated, tmp_path, version="v1") == ("m1", "listo")
+    assert store.matches["m1"]["processedVideoPath"] == "orgs/org1/matches/m1/processed.mp4"
+
+
+def test_application_rejects_a_different_match_input_path(tmp_path):
+    store = OutputStore({"m1": queued_match(applicationId="a1", sourceUrl="https://youtu.be/l7ShweLhjEs", videoPath="orgs/org1/matches/other/video.mp4")})
+    assert run_once(store, OutputStorage({}), annotated, tmp_path, version="v1") == ("m1", "error")
+
+
+def test_worker_finishes_video_without_changing_the_application():
+    from types import SimpleNamespace
+    from worker.firebase_backend import FirestoreMatchStore
+
+    updates = []
+    reference = SimpleNamespace(get=lambda **kwargs: SimpleNamespace(exists=True, get=lambda key: "procesando"))
+    transaction = SimpleNamespace(update=lambda ref, fields: updates.append((ref, fields)))
+    def collection(name):
+        assert name == "matches", "El worker no debe cambiar ni leer la candidatura al finalizar"
+        return SimpleNamespace(document=lambda match_id: reference)
+    store = object.__new__(FirestoreMatchStore)
+    store.db = SimpleNamespace(collection=collection, transaction=lambda: transaction)
+    store._firestore = SimpleNamespace(transactional=lambda fn: fn, SERVER_TIMESTAMP=object(), DELETE_FIELD=object())
+    assert store.mark_ready("m1", {}) is True
+    assert len(updates) == 1
+    assert updates[0][1]["status"] == "listo"
 
 
 @pytest.mark.parametrize("fail", [False, True])

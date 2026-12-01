@@ -13,11 +13,20 @@ export function checkQuota(org, counter) {
 }
 
 /** Adapters uploadVideo/importVideo return a Storage path, not a public URL. */
-export function createFirestoreAnalysisService({ db, orgId, actorId, role = 'coach', uploadVideo, importVideo, maxBytes }) {
+export function createFirestoreAnalysisService({ db, orgId, actorId, role = 'coach', uploadVideo, importVideo, maxBytes, applicationId }) {
   if (!db || typeof orgId !== 'string' || !orgId.trim() || typeof actorId !== 'string' || !actorId.trim() || typeof uploadVideo !== 'function' || !Number.isFinite(maxBytes) || maxBytes <= 0) throw new Error('Analysis requires database, identity, uploadVideo and maxBytes.')
   const matches = collection(db, 'matches')
   const organization = doc(db, 'orgs', orgId)
   if (!['admin', 'coach'].includes(role)) throw new Error('Invalid analysis role.')
+  if (applicationId != null && !/^[a-zA-Z0-9_-]{1,128}$/.test(applicationId)) throw new Error('Invalid application ID')
+  const applicationRef = applicationId ? doc(db, 'applications', applicationId) : null
+  async function checkApplication(input, read = getDoc) {
+    if (!applicationRef) return
+    const application = (await read(applicationRef)).data()
+    if (application?.orgId !== orgId || application.playerId !== input.playerId || application.status === 'descartada' || input.sourceType !== 'link' || !application.videoLinks?.includes(input.url.trim())) {
+      throw Object.assign(new Error('El enlace o la ficha de la postulación cambiaron. Vuelve a revisarla.'), { code: 'analysis/application' })
+    }
+  }
   const uploaded = new Map()
   const pending = new Map()
   const capabilities = {
@@ -31,6 +40,7 @@ export function createFirestoreAnalysisService({ db, orgId, actorId, role = 'coa
     const errors = validateAnalysis(input, capabilities)
     if (Object.keys(errors).length) throw Object.assign(new Error('Invalid analysis'), { code: 'analysis/validation', fields: errors })
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(requestId ?? '')) throw new Error('Missing request ID')
+    await checkApplication(input)
     const signature = analysisSignature(input)
     const fingerprint = await hashAnalysisSignature(signature)
     throwIfAborted(signal)
@@ -68,7 +78,7 @@ export function createFirestoreAnalysisService({ db, orgId, actorId, role = 'coa
     }
     throwIfAborted(signal)
     onProgress?.({ phase: 'saving', percent: 100 })
-    const match = { ...normalizedMatch(input), orgId, createdBy: actorId, createdAt: serverTimestamp(), videoPath: video.videoPath, inputFingerprint: fingerprint, status: 'en cola' }
+    const match = { ...normalizedMatch(input), orgId, createdBy: actorId, createdAt: serverTimestamp(), videoPath: video.videoPath, inputFingerprint: fingerprint, ...(applicationId ? { applicationId, sourceUrl: input.url.trim() } : {}), status: 'en cola' }
     const usage = usageRef(db, orgId)
     const saved = await runTransaction(db, async transaction => {
       const current = await transaction.get(reference)
@@ -79,6 +89,7 @@ export function createFirestoreAnalysisService({ db, orgId, actorId, role = 'coa
       }
       // El partido y el contador del mes se escriben juntos (PCIT-41).
       // Se vuelve a revisar el límite por si otro entrenador analizó mientras se subía el video.
+      await checkApplication(input, reference => transaction.get(reference))
       const counter = await transaction.get(usage)
       checkQuota(await transaction.get(organization), counter)
       transaction.set(reference, match)

@@ -1,3 +1,4 @@
+import { updateApplicationStatus } from '../../src/panel/lib/applicationStatus.js'
 // Pruebas de la matriz de acceso (PCIT-211, parte de PCIT-67) contra el emulador de Firestore.
 // Recorre accessMatrix.js: una prueba por rol y operación. Si una regla se debilita o se
 // endurece sin actualizar la matriz, falla la celda con su rol y su operación.
@@ -88,6 +89,7 @@ async function seed() {
       email: 'postulante@example.test', graduationYear: 2018, guardian: null, createdAt: now,
       consent: { accepted: true, version: 'applications-v1', method: 'self', recordedBy: 'public-form', recordedAt: now },
     })
+    set('privacyRequests/request-a', { subjectId: 'coach-a', type: 'acceso', note: 'Solicitud recibida', status: 'pendiente', createdBy: 'plataforma', createdAt: now })
     set('platformAudit/audit-1', {
       actorId: 'plataforma', createdAt: now, entity: 'orgs', targetId: 'org-b',
       before: { name: 'Club B', plan: 'basico', archived: false }, after: { name: 'Club B', plan: 'pro', archived: false },
@@ -101,6 +103,19 @@ const ownedByCoachA = (db, name) => query(collection(db, name), where('orgId', '
 
 // Una operación por fila de la matriz. Reciben el Firestore del rol y su nombre.
 const OPERATIONS = {
+  'legalAcceptances.getPropia': (db, role) => getDoc(doc(db, 'legalAcceptances', idOf(role))),
+  'legalAcceptances.getAjena': db => getDoc(doc(db, 'legalAcceptances/coach-a')),
+  'legalAcceptances.list': db => getDocs(collection(db, 'legalAcceptances')),
+  'legalAcceptances.create': (db, role) => setDoc(doc(db, 'legalAcceptances', idOf(role)), { termsVersion: 'terms-2026-11-05', privacyVersion: 'privacy-2026-11-24', acceptedAt: serverTimestamp() }),
+  'privacyRequests.get': db => getDoc(doc(db, 'privacyRequests/request-a')),
+  'privacyRequests.create': (db, role) => setDoc(doc(db, 'privacyRequests', 'new-' + idOf(role)), { subjectId: 'coach-a', type: 'acceso', note: 'Solicitud recibida', status: 'pendiente', createdBy: idOf(role), createdAt: serverTimestamp() }),
+  'privacyRequests.update': (db, role) => updateDoc(doc(db, 'privacyRequests/request-a'), { status: 'en atención', updatedBy: idOf(role), updatedAt: serverTimestamp() }),
+  'applicationHistory.get': db => getDoc(doc(db, 'applications/app-a/history/event-1')),
+  'applicationComments.get': db => getDoc(doc(db, 'applications/app-a/comments/comment-1')),
+  'applicationComments.create': (db, role) => setDoc(doc(db, 'applications/app-a/comments', idOf(role)), { authorId: idOf(role), text: 'Evaluación del equipo', createdAt: serverTimestamp() }),
+  'recruitmentSync.get': db => getDoc(doc(db, 'orgs/org-a/recruitmentIntegrations/googleForms/syncStatus/latest')),
+  'recruitmentSync.save': (db, role) => setDoc(doc(db, 'orgs/org-a/recruitmentIntegrations/googleForms/syncStatus/latest'), { by: idOf(role), at: serverTimestamp(), imported: 1, existing: 0, completedLinks: 0, invalid: 0, failed: 0 }),
+
   'platformAdmins.getPropia': (db, role) => getDoc(doc(db, 'platformAdmins', idOf(role))),
   'platformAdmins.getAjena': db => getDoc(doc(db, 'platformAdmins/plataforma')),
   'platformAdmins.list': db => getDocs(collection(db, 'platformAdmins')),
@@ -203,9 +218,7 @@ const OPERATIONS = {
     email: 'manual@example.test', graduationYear: 2019, guardian: null, createdAt: serverTimestamp(),
     consent: { accepted: true, version: 'applications-v1', method: 'self', recordedBy: idOf(role), recordedAt: serverTimestamp() },
   }),
-  'applications.update': (db, role) => updateDoc(doc(db, 'applications/app-a'), {
-    status: 'en revisión', reviewedBy: idOf(role), updatedAt: serverTimestamp(),
-  }),
+  'applications.update': (db, role) => updateApplicationStatus(db, { uid: idOf(role), orgId: ORG }, { id: 'app-a', status: 'nueva' }, 'en revisión'),
   'applications.delete': db => deleteDoc(doc(db, 'applications/app-a')),
 
   'platformAudit.get': db => getDoc(doc(db, 'platformAudit/audit-1')),

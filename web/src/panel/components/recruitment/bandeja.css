@@ -23,7 +23,7 @@
 .players-page .rec-tabs button { padding: 0.45rem 0.8rem; border: 0; border-radius: 0.5rem; background: transparent; color: var(--players-muted); font-size: 0.8125rem; font-weight: 600; }
 .players-page .rec-tabs button span { margin-left: 0.2rem; opacity: 0.7; }
 .players-page .rec-tabs button:hover { color: var(--players-text); }
-.players-page .rec-tabs button[aria-selected='true'] { background: var(--players-field); color: var(--players-text); }
+.players-page .rec-tabs button[aria-pressed='true'] { background: var(--players-field); color: var(--players-text); }
 .rec-buscar { width: min(100%, 18rem); }
 .rec-layout { display: grid; grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); align-items: start; gap: 1rem; }
 .rec-columna { display: grid; gap: 0.75rem; min-width: 0; }
@@ -107,3 +107,23 @@
   .players-page .rec-notas-pie button:disabled { opacity: 0.75; color: var(--players-muted); }
   .rec-videos a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-underline-offset: 0.2em; }
 }
+
+.rec-integraciones { flex: 1 1 26rem; padding: 1rem; min-width: 0; }
+.rec-integraciones > summary, .rec-advanced > summary { cursor: pointer; display: flex; align-items: center; gap: .6rem; font-weight: 600; min-height: 44px; color: var(--text); }
+.rec-integraciones[open] > summary { margin-bottom: 1rem; }
+.rec-advanced { margin-bottom: 1rem; padding: .6rem 1rem; border: 1px solid var(--line); border-radius: 14px; }
+.rec-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; padding: 1rem 0; }
+.rec-filter-grid label { display: grid; gap: .5rem; font-size: .85rem; }
+.rec-filter-grid input, .rec-filter-grid select, .rec-guardar textarea { width: 100%; min-width: 0; border: 1px solid var(--line2); background: var(--bg); color: var(--text); padding: .65rem; border-radius: 9px; }
+.rec-detail-tabs { display: flex; gap: .5rem; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 1rem; }
+.rec-detail-tabs button { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; padding: .6rem 1rem; border-radius: 10px; color: var(--text2); }
+.rec-detail-tabs button[aria-pressed=true] { color: var(--on-accent); background: var(--accent); font-weight: 600; }
+.rec-detail-tabs button span { font-size: .75rem; padding: 1px 6px; border: 1px solid currentColor; border-radius: 99px; }
+.rec-youtube-preview { position: relative; display: block; max-width: 420px; overflow: hidden; border-radius: 14px; margin: .8rem 0; border: 1px solid var(--line); }
+.rec-youtube-preview img { width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+.rec-youtube-preview span { position: absolute; bottom: 8px; left: 8px; display: inline-flex; align-items: center; gap: .5rem; padding: .5rem .8rem; background: #12110fe6; color: #fff; border-radius: 9px; font-size: .8rem; }
+.rec-timeline { display: grid; gap: 1rem; margin-top: 1rem; }
+.rec-timeline li { border-left: 2px solid var(--accent-line); padding: 0 0 .5rem 1rem; overflow-wrap: anywhere; }
+.rec-timeline time { display: block; font-size: .75rem; color: var(--muted); margin: .2rem 0 .5rem; }
+.rec-detalle :is(button, a, input, textarea, select, summary):focus-visible, .rec-filtros button:focus-visible, .rec-advanced summary:focus-visible, .rec-integraciones summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
+@media(max-width:600px) { .rec-detalle { padding: 1rem; } .rec-seguimiento .flex { flex-wrap: wrap; } }
