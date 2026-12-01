@@ -14,3 +14,10 @@ export function precioPlan(plan, periodo, { porMes = false } = {}) {
 export function montoPlan(plan, periodo) {
   return enlaces[plan][periodo].monto / 100
 }
+
+const SITIO_PRINCIPAL = 'https://acecam-e93a2.web.app'
+
+export function enlaceDePago(plan, periodo, origen) {
+  const { sitios } = enlaces[plan][periodo]
+  return sitios[origen] ?? sitios[SITIO_PRINCIPAL]
+}

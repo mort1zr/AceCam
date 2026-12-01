@@ -9,8 +9,7 @@ import Icon from '../../landing/components/Icon.jsx'
 import { useAuth } from '../context/AuthContext.js'
 import { useEntrada } from '../context/EntradaContext.js'
 import { usePruebaDisponible } from '../hooks/usePruebaDisponible.js'
-import enlaces from '../lib/stripeEnlaces.json'
-import { precioPlan } from '../lib/preciosPlanes.js'
+import { enlaceDePago, precioPlan } from '../lib/preciosPlanes.js'
 
 const PLANES = ['basico', 'pro', 'ultra']
 const precioDe = (plan, periodo) => precioPlan(plan, periodo)
@@ -438,7 +437,7 @@ export default function Checkout({ contratar = async () => {}, db, session, irA 
 
   const pagar = (evento) => {
     evento.preventDefault()
-    const enlace = enlaces[plan][periodo]
+    const enlace = enlaceDePago(plan, periodo, window.location.origin)
     const url = plan === 'basico' && pruebaDisponible !== false && enlace.urlPrueba ? enlace.urlPrueba : enlace.url
     const destino = new URL(url)
     const orgId = session?.orgId

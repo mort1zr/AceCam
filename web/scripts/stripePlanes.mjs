@@ -2,7 +2,10 @@
 import { writeFile } from 'node:fs/promises'
 
 const args = process.argv.slice(2)
-const web = (args.includes('--web') ? args[args.indexOf('--web') + 1] : 'http://localhost:5173').replace(/\/$/, '')
+const PRINCIPAL = 'https://acecam-e93a2.web.app'
+const LOCAL = 'http://localhost:5173'
+const pedidas = args.flatMap((valor, indice) => (args[indice - 1] === '--web' ? [valor.replace(/\/$/, '')] : []))
+const webs = pedidas.length ? pedidas : [PRINCIPAL, 'https://acecam-e93a2.firebaseapp.com', LOCAL]
 const key = process.env.STRIPE_SECRET_KEY
 if (!key?.startsWith('sk_test_')) {
   console.error('Falta STRIPE_SECRET_KEY de modo prueba (sk_test_...).')
@@ -56,15 +59,15 @@ async function producto(plan) {
   return stripe('POST', 'products', { name: PLANES[plan].nombre, metadata: { acecam_plan: plan } })
 }
 
-async function enlace(plan, periodo, price, pruebaDias) {
+async function enlace(web, plan, periodo, price, pruebaDias) {
   const vuelta = `${web}/checkout?pago=ok&plan=${plan}&ciclo=${periodo}&sesion={CHECKOUT_SESSION_ID}`
   const variante = pruebaDias ? 'prueba' : 'normal'
   const datos = {
     after_completion: { type: 'redirect', redirect: { url: vuelta } },
-    metadata: { acecam_plan: plan, acecam_periodo: periodo, acecam_variante: variante },
+    metadata: { acecam_plan: plan, acecam_periodo: periodo, acecam_variante: variante, acecam_web: web },
   }
   const existentes = await stripe('GET', 'payment_links?active=true&limit=100')
-  const previo = existentes.data.find(l => l.metadata?.acecam_plan === plan && l.metadata?.acecam_periodo === periodo
+  const previo = existentes.data.find(l => (l.metadata?.acecam_web ?? LOCAL) === web && l.metadata?.acecam_plan === plan && l.metadata?.acecam_periodo === periodo
     && (l.metadata?.acecam_variante ?? 'normal') === variante && Boolean(l.subscription_data?.trial_period_days) === Boolean(pruebaDias))
   const precioPrevio = previo && (await stripe('GET', `payment_links/${previo.id}/line_items`)).data[0]?.price?.id
   if (previo && precioPrevio === price.id) return stripe('POST', `payment_links/${previo.id}`, datos)
@@ -82,15 +85,15 @@ for (const plan of Object.keys(PLANES)) {
   salida[plan] = {}
   for (const periodo of ['mensual', 'anual']) {
     const price = await precio(plan, periodo, prod.id)
-    const link = await enlace(plan, periodo, price)
-    salida[plan][periodo] = { url: link.url, monto: price.unit_amount, moneda: price.currency }
-    console.log(`${plan} ${periodo}: ${link.url}`)
-    if (plan === 'basico') {
-      const prueba = await enlace(plan, periodo, price, 30)
-      salida[plan][periodo].urlPrueba = prueba.url
-      console.log(`${plan} ${periodo} con prueba: ${prueba.url}`)
+    salida[plan][periodo] = { monto: price.unit_amount, moneda: price.currency, sitios: {} }
+    for (const web of webs) {
+      const link = await enlace(web, plan, periodo, price)
+      const sitio = { url: link.url }
+      if (plan === 'basico') sitio.urlPrueba = (await enlace(web, plan, periodo, price, 30)).url
+      salida[plan][periodo].sitios[web] = sitio
+      console.log(`${plan} ${periodo} → ${web}/checkout`)
     }
   }
 }
 await writeFile(new URL('../src/panel/lib/stripeEnlaces.json', import.meta.url), JSON.stringify(salida, null, 2) + '\n')
-console.log(`Vuelta a ${web}/checkout. Escrito src/panel/lib/stripeEnlaces.json`)
+console.log('Escrito src/panel/lib/stripeEnlaces.json')
