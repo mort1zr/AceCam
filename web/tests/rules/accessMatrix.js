@@ -78,7 +78,7 @@ export const MATRIX = [
   { id: 'invites.get', recurso: 'invites/nuevo@club-a.test', operacion: 'leer',
     permitido: ['admin'], motivo: 'La ven quien puede invitar en el club y la persona invitada.' },
   { id: 'invites.list', recurso: 'invites (orgId = org-a)', operacion: 'listar',
-    permitido: ['admin'], motivo: 'Solo el dueño o un administrador listan las invitaciones de su club.' },
+    permitido: ['admin', 'plataforma'], motivo: 'Solo el dueño o un administrador listan las invitaciones de su club.' },
   { id: 'invites.create', recurso: 'invites/{correo nuevo}', operacion: 'crear',
     permitido: ['admin'], motivo: 'Invitan el dueño y los administradores (PCIT-40).' },
   { id: 'invites.accept', recurso: 'invites/nuevo@club-a.test', operacion: 'editar',
@@ -110,9 +110,9 @@ export const MATRIX = [
 
   // ---------- matches ----------
   { id: 'matches.get', recurso: 'matches/m-a', operacion: 'leer',
-    permitido: CREADOR_Y_ADMIN, motivo: 'El entrenador ve sus partidos; el administrador, todos los del club.' },
+    permitido: [...CREADOR_Y_ADMIN, 'plataforma'], motivo: 'El entrenador ve sus partidos; el administrador, todos los del club.' },
   { id: 'matches.list', recurso: 'matches (org-a, creados por coach-a)', operacion: 'listar',
-    permitido: CREADOR_Y_ADMIN, motivo: 'Igual que leer.' },
+    permitido: [...CREADOR_Y_ADMIN, 'plataforma'], motivo: 'Igual que leer.' },
   { id: 'matches.create', recurso: 'matches/{nuevo} con el jugador p-a', operacion: 'crear',
     permitido: CREADOR_Y_ADMIN, motivo: 'Analiza quien gestiona al jugador, sumando un análisis al mes (PCIT-41).' },
   { id: 'matches.update', recurso: 'matches/m-a', operacion: 'editar',

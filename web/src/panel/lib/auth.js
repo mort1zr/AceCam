@@ -12,7 +12,7 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth'
-import { collection, doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDoc, setDoc, serverTimestamp, writeBatch } from 'firebase/firestore'
 import { invitacionRef } from './invitaciones.js'
 import { COLLECTIONS, INVITE_STATUS } from './schema.js'
 
@@ -124,7 +124,7 @@ export function createAuthService({ auth, db }) {
    * La organización y la ficha van en el mismo lote, como exigen las reglas.
    * Si algo falla, borra la cuenta de Auth para que pueda volver a intentarlo.
    */
-  async function registerCoach({ name, email, password, orgName, invited = false, continueUrl }) {
+  async function registerCoach({ name, email, password, orgName, invited = false, continueUrl, legalAccepted = false }) {
     const displayName = clean(name)
     const { user } = await createUserWithEmailAndPassword(auth, normalizeEmail(email), password)
     try {
@@ -133,6 +133,9 @@ export function createAuthService({ auth, db }) {
       // las reglas no dejan leer ni aceptar la invitación sin el correo verificado (PCIT-220).
       // La unión al club la terminan completeInvitedSignup() o el inicio de sesión.
       if (invited) {
+        if (legalAccepted === true) await setDoc(doc(db, 'legalAcceptances', user.uid), {
+          termsVersion: 'terms-2026-11-05', privacyVersion: 'privacy-2026-11-24', acceptedAt: serverTimestamp(),
+        })
         await sendEmailVerification(user, verificationSettings(continueUrl))
         return { user, orgId: null, joined: false, verificationPending: true }
       }
@@ -152,6 +155,9 @@ export function createAuthService({ auth, db }) {
         role: 'coach',
         jobTitle: null,
         createdAt: serverTimestamp(),
+      })
+      if (legalAccepted === true) batch.set(doc(db, 'legalAcceptances', user.uid), {
+        termsVersion: 'terms-2026-11-05', privacyVersion: 'privacy-2026-11-24', acceptedAt: serverTimestamp(),
       })
       await batch.commit()
       return { user, orgId: orgRef.id, joined: false }

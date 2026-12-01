@@ -6,8 +6,11 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { usagePeriod } from '../../lib/usage.js'
 import { savePlatformOrganization } from '../../lib/services/platformOrganizations.js'
 import { changePlatformMemberRole, changePlatformMemberSuspension } from '../../lib/services/platformMembers.js'
-import AdminDirectory from './AdminDirectory.jsx'
+import { MemoryRouter } from 'react-router'
+import Directory from './AdminDirectory.jsx'
+const AdminDirectory = props => <MemoryRouter><Directory {...props} /></MemoryRouter>
 
+vi.mock('../../lib/services/platformOperations.js', () => ({ loadPendingInvites: async () => [] }))
 vi.mock('../../lib/firebase.js', () => ({ db: {} }))
 vi.mock('../../context/AuthContext.js', () => ({ useAuth: () => ({ user: { uid: 'platform' } }) }))
 vi.mock('../../lib/services/platformOrganizations.js', () => ({ savePlatformOrganization: vi.fn() }))
@@ -27,6 +30,23 @@ afterEach(() => {
 })
 
 const record = (id, fields) => ({ id, data: () => fields, exists: () => fields !== undefined })
+
+it('busca y filtra usuarios suspendidos sin modificar cuentas', async () => {
+  getDocsFromServer.mockImplementation(async name => ({ docs: name === 'orgs'
+    ? [record('club', { name: 'Club', plan: 'pro' })]
+    : [record('a', { displayName: 'Ana Demo', email: 'ana@example.test', orgId: 'club', role: 'coach' }),
+        record('b', { displayName: 'Luis Demo', email: 'luis@example.test', orgId: 'club', role: 'coach', suspended: true })] }))
+  getDocFromServer.mockResolvedValue(record(usagePeriod(), undefined))
+  render(<AdminDirectory view="users" />)
+  await screen.findByText('Ana Demo')
+  const user = userEvent.setup()
+  await user.selectOptions(screen.getByLabelText('Filtrar por estado'), 'suspendido')
+  expect(screen.queryByText('Ana Demo')).toBeNull()
+  expect(screen.getByText('Luis Demo')).toBeTruthy()
+  await user.type(screen.getByLabelText('Buscar usuario, correo u organización'), 'otro')
+  expect(screen.queryByText('Luis Demo')).toBeNull()
+  expect(changePlatformMemberSuspension).not.toHaveBeenCalled()
+})
 
 it('muestra miembros, uso mensual y altas a partir de lecturas de Firestore', async () => {
   getDocsFromServer.mockImplementation(async name => ({ docs: name === 'orgs'
@@ -49,8 +69,8 @@ it('muestra miembros, uso mensual y altas a partir de lecturas de Firestore', as
   ])
   const date = new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date('2026-11-01'))
   expect(cells(users)).toEqual([
-    ['admin@example.test', 'Equipo', 'Administrador de equipo', '—', 'Activo', 'Cambiar rolSuspender acceso'],
-    ['coach@example.test', 'Equipo', 'Entrenador', date, 'Activo', 'Cambiar rolSuspender acceso'],
+    ['admin@example.test', 'Ultra', 'Equipo', 'Administrador de equipo', '—', 'Activo', 'Cambiar rolSuspender acceso'],
+    ['coach@example.test', 'Ultra', 'Equipo', 'Entrenador', date, 'Activo', 'Cambiar rolSuspender acceso'],
   ])
   expect(screen.getByRole('button', { name: 'Crear organización' })).toBeTruthy()
 })
@@ -120,14 +140,16 @@ it('confirma la suspensión y ofrece reactivar el mismo miembro', async () => {
   render(<AdminDirectory />)
   await user.click(await screen.findByRole('button', { name: 'Suspender acceso miembro@example.test' }))
   expect(changePlatformMemberSuspension).not.toHaveBeenCalled()
+  await user.type(screen.getByLabelText('Motivo del cambio de acceso'), 'Solicitud de soporte')
   await user.click(screen.getByRole('button', { name: 'Confirmar' }))
   expect(changePlatformMemberSuspension).toHaveBeenCalledWith({}, 'platform', {
-    id: 'miembro', expectedSuspended: false, suspended: true,
+    id: 'miembro', expectedSuspended: false, suspended: true, reason: 'Solicitud de soporte',
   })
   await user.click(await screen.findByRole('button', { name: 'Reactivar acceso miembro@example.test' }))
+  await user.type(screen.getByLabelText('Motivo del cambio de acceso'), 'Solicitud de soporte')
   await user.click(screen.getByRole('button', { name: 'Confirmar' }))
   expect(changePlatformMemberSuspension).toHaveBeenLastCalledWith({}, 'platform', {
-    id: 'miembro', expectedSuspended: true, suspended: false,
+    id: 'miembro', expectedSuspended: true, suspended: false, reason: 'Solicitud de soporte',
   })
   expect(await screen.findByRole('cell', { name: 'Activo' })).toBeTruthy()
 })

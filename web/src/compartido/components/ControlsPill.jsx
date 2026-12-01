@@ -18,7 +18,7 @@ const textos = {
   },
 }
 
-export default function ControlsPill({ ocultarIngreso = false, cuenta = false, className = '' }) {
+export default function ControlsPill({ ocultarIngreso = false, cuenta = false, inline = false, className = '' }) {
   const sesion = useContext(AuthContext)
   const usuario = cuenta ? sesion?.user : null
   const { idioma, cambiarIdioma } = useIdioma()
@@ -29,7 +29,7 @@ export default function ControlsPill({ ocultarIngreso = false, cuenta = false, c
 
   return (
     <div
-      className={`fixed top-[max(1rem,env(safe-area-inset-top))] right-4 z-50 flex items-center gap-0.5 rounded-full border border-line2 bg-surface2/80 p-1 shadow-tile backdrop-blur-lg transition-opacity duration-300 sm:right-6 ${className}`}
+      className={`${inline ? 'relative' : 'fixed top-[max(1rem,env(safe-area-inset-top))] right-4 sm:right-6'} z-50 flex items-center gap-0.5 rounded-full border border-line2 bg-surface2/80 p-1 shadow-tile backdrop-blur-lg transition-opacity duration-300 ${className}`}
     >
       <ThemeToggle className={control} />
       <button

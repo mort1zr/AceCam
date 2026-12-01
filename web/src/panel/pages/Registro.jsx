@@ -22,7 +22,8 @@ const textos = {
     repetir: 'Repite la contraseña',
     boton: 'Crear cuenta',
     cargando: 'Creando tu cuenta…',
-    aceptas: 'Al crear tu cuenta aceptas los',
+    aceptas: 'He leído y acepto los',
+    faltaAceptacion: 'Debes aceptar los Términos de uso y la Política de privacidad para crear tu cuenta.',
     terminos: 'Términos de uso',
     y: 'y la',
     privacidad: 'Política de privacidad',
@@ -40,7 +41,8 @@ const textos = {
     repetir: 'Repeat the password',
     boton: 'Sign up',
     cargando: 'Creating your account…',
-    aceptas: 'By signing up you accept the',
+    aceptas: 'I have read and accept the',
+    faltaAceptacion: 'You must accept the Terms of use and Privacy policy to create your account.',
     terminos: 'Terms of use',
     y: 'and the',
     privacidad: 'Privacy policy',
@@ -58,6 +60,7 @@ export default function Registro() {
   const [values, setValues] = useState(() => ({ ...EMPTY, email: correoInvitado }))
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
+  const [accepted, setAccepted] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const acceso = useOutletContext()
   const from = useLocation().state?.from
@@ -75,13 +78,14 @@ export default function Registro() {
   async function submit(event) {
     event.preventDefault()
     const found = validateRegistration({ ...values, invited })
+    if (!accepted) found.acceptance = t.faltaAceptacion
     setErrors(found)
     setFormError('')
     if (Object.keys(found).length) return
     setSubmitting(true)
     try {
       // Con invitación, el enlace del correo de verificación vuelve al panel (PCIT-220).
-      await registerCoach({ ...values, invited, continueUrl: `${window.location.origin}/inicio` })
+      await registerCoach({ ...values, invited, legalAccepted: accepted, continueUrl: `${window.location.origin}/inicio` })
       if (acceso?.entrar) await acceso.entrar(destino)
       else navigate(destino, { replace: true })
     } catch (error) {
@@ -108,17 +112,27 @@ export default function Registro() {
           <Field compacto id="password" label={t.clave} type="password" autoComplete="new-password" placeholder={t.minimo(MIN_PASSWORD_LENGTH)} value={values.password} onChange={change} error={errors.password} />
           <Field compacto id="confirmPassword" label={t.repetir} type="password" autoComplete="new-password" value={values.confirmPassword} onChange={change} error={errors.confirmPassword} />
         </div>
-        <p className="text-xs text-muted">
+        <div className="rounded-lg border border-line2 bg-bg p-3">
+          <div className="flex items-start gap-3">
+            <input id="registration-acceptance" type="checkbox" checked={accepted} disabled={submitting} required
+              aria-invalid={errors.acceptance ? 'true' : undefined}
+              aria-describedby={errors.acceptance ? 'registration-acceptance-error' : undefined}
+              onChange={event => { setAccepted(event.target.checked); setErrors(current => ({ ...current, acceptance: undefined })) }}
+              className="mt-0.5 size-4 shrink-0 accent-accent-ink" />
+            <label htmlFor="registration-acceptance" className="text-xs leading-relaxed text-muted">
           {t.aceptas}{' '}
-          <Link to="/terminos" className="font-medium text-text2 underline underline-offset-2 hover:text-text">
+          <Link to="/terminos" target="_blank" rel="noopener noreferrer" className="font-medium text-text2 underline underline-offset-2 hover:text-text">
             {t.terminos}
           </Link>{' '}
           {t.y}{' '}
-          <Link to="/privacidad" className="font-medium text-text2 underline underline-offset-2 hover:text-text">
+          <Link to="/privacidad" target="_blank" rel="noopener noreferrer" className="font-medium text-text2 underline underline-offset-2 hover:text-text">
             {t.privacidad}
           </Link>
           .
-        </p>
+            </label>
+          </div>
+          {errors.acceptance && <p id="registration-acceptance-error" role="alert" className="mt-2 text-xs text-bad">{errors.acceptance}</p>}
+        </div>
         {acceso ? null : (
           <Button type="submit" size="lg" className="mt-2" disabled={submitting}>
             {etiqueta}

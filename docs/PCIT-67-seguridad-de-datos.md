@@ -151,7 +151,7 @@ integración de Google y una invitación pendiente; club B con sus dos miembros.
 | `orgs/org-a/usage/{mes}` | editar | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Solo sube junto con el alta de un partido nuevo (PCIT-41); nunca suelto. |
 | `orgs/org-a/usage/{mes}` | borrar | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Borrar el contador devolvería análisis gastados. |
 | `invites/nuevo@club-a.test` | leer | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | La ven quien puede invitar en el club y la persona invitada. |
-| `invites (orgId = org-a)` | listar | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Solo el dueño o un administrador listan las invitaciones de su club. |
+| `invites (orgId = org-a)` | listar | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ✅ | Solo el dueño o un administrador listan las invitaciones de su club. |
 | `invites/{correo nuevo}` | crear | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Invitan el dueño y los administradores (PCIT-40). |
 | `invites/nuevo@club-a.test` | editar | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Solo la persona invitada la acepta, al registrarse con ese correo. |
 | `invites/nuevo@club-a.test` | borrar | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | El dueño o un administrador anulan una invitación pendiente. |
@@ -165,8 +165,8 @@ integración de Google y una invitación pendiente; club B con sus dos miembros.
 | `players/p-a/media/{nueva}` | crear | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Sube la foto quien gestiona al jugador: JPEG de 256 px, hasta 60 KB y con su UID. |
 | `players/p-a/media/{foto}` | editar | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Una foto no se edita: se sube otra y se borra la anterior. |
 | `players/p-a/media/{foto}` | borrar | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | La quita quien gestiona al jugador. |
-| `matches/m-a` | leer | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | El entrenador ve sus partidos; el administrador, todos los del club. |
-| `matches (org-a, creados por coach-a)` | listar | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Igual que leer. |
+| `matches/m-a` | leer | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ | El entrenador ve sus partidos; el administrador, todos los del club. |
+| `matches (org-a, creados por coach-a)` | listar | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ✅ | Igual que leer. |
 | `matches/{nuevo} con el jugador p-a` | crear | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Analiza quien gestiona al jugador, sumando un análisis al mes (PCIT-41). |
 | `matches/m-a` | editar | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Quien gestiona el partido corrige sus datos; las estadísticas, solo el worker. |
 | `matches/m-a` | borrar | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Quien gestiona el partido lo borra, salvo mientras se procesa. |
