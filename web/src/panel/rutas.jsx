@@ -7,6 +7,7 @@ import { createAzureVideoClient, createAzureVideoUploadService } from './lib/azu
 import { createVideoUploadService, MAX_VIDEO_BYTES } from './lib/videoUpload.js'
 import { createPhotoUploadService } from './lib/photoUpload.js'
 import { createPlayerPhotoService } from './lib/services/playerPhotoService.js'
+import { setWorkerWake } from './lib/workerWake.js'
 
 // PCIT-225: con VITE_VIDEO_API_URL los videos se guardan en Azure Blob (PCIT-222);
 // sin ella, en Firebase Storage (emuladores y desarrollo local).
@@ -15,6 +16,8 @@ const videoApi = videoApiUrl
   ? createAzureVideoClient({ apiUrl: videoApiUrl, getToken: () => auth.currentUser?.getIdToken() })
   : null
 const { uploadVideo } = videoApi ? createAzureVideoUploadService({ client: videoApi }) : createVideoUploadService({ storage })
+// Al encolar un partido se despierta al worker del modelo sin esperar el horario de GitHub.
+setWorkerWake(videoApi ? () => videoApi.wakeWorker() : null)
 // Las fotos de perfil de los jugadores siempre van a Firebase Storage (no a Azure).
 // La foto de perfil va en Firestore: el proyecto (plan Spark) no tiene Firebase Storage.
 const photoUploadService = createPhotoUploadService({ db })

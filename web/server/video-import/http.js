@@ -5,7 +5,7 @@ const statuses = {
   'import/unavailable': 422, 'import/format': 415, 'import/size': 413, 'import/duration': 422, 'import/permission': 403,
   'import/resolution': 422, 'import/fps': 422, 'import/youtube-source': 400,
   'import/conflict': 409, 'import/busy': 429, 'import/timeout': 504, 'import/download': 502, 'import/failed': 502,
-  'import/youtube-unavailable': 422, 'import/youtube-live': 422, 'import/youtube-format': 422, 'import/youtube-service': 503,
+  'import/youtube-unavailable': 422, 'import/youtube-live': 422, 'import/youtube-format': 422, 'import/youtube-service': 503, 'import/youtube-blocked': 503,
 }
 
 function json(status, body, extraHeaders = {}) {

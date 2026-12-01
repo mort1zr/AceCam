@@ -4,6 +4,7 @@ import { isValidBirthDate, localDateString } from '../players.js'
 import { COLLECTIONS, MATCH_STATUS, PLAYER_POSITIONS } from '../schema.js'
 import { nextUsage, usageRef } from '../usage.js'
 import { createFirestoreAnalysisService, checkQuota } from './firestoreAnalysisService.js'
+import { notifyMatchQueued } from '../workerWake.js'
 
 export function createApplicationAnalysisService({ db, orgId, uid, role, applicationId, uploadVideo, importVideo, maxBytes }) {
   const matches = collection(db, COLLECTIONS.matches)
@@ -65,6 +66,7 @@ export function createApplicationAnalysisService({ db, orgId, uid, role, applica
         })
         transaction.set(usage, nextUsage(counter.data(), matchId, serverTimestamp()))
       })
+      notifyMatchQueued()
     },
     async retry(matchId) {
       const reference = doc(matches, matchId)
@@ -75,6 +77,7 @@ export function createApplicationAnalysisService({ db, orgId, uid, role, applica
           status: MATCH_STATUS.queued, errorMessage: null, startedAt: null, finishedAt: null, updatedAt: serverTimestamp(),
         })
       })
+      notifyMatchQueued()
     },
   }
 }

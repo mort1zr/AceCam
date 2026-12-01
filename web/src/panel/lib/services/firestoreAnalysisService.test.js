@@ -4,6 +4,7 @@ import { createFirestoreAnalysisService } from './firestoreAnalysisService.js'
 import { analysisSignature, hashAnalysisSignature } from '../analysis.js'
 import { createHttpVideoImporter } from './httpVideoImportService.js'
 import { createVideoImportHttpHandler } from '../../../../server/video-import/http.js'
+import { setWorkerWake } from '../workerWake.js'
 
 vi.mock('firebase/firestore', () => ({ collection: vi.fn(), doc: vi.fn(), getDoc: vi.fn(), onSnapshot: vi.fn(), query: vi.fn(), runTransaction: vi.fn(), serverTimestamp: vi.fn(), where: vi.fn() }))
 const absent = { exists: () => false }
@@ -93,6 +94,21 @@ describe('Cola Firestore (SDK y transferencias simulados)', () => {
     await operation
     expect(tx.set.mock.calls[0][1]).toMatchObject({ orgId: 'org-a', createdBy: 'coach-a', playerId: 'p1', status: 'en cola', videoPath: matchPath('request-1'), createdAt: 'server-time' })
     expect(tx.set.mock.calls[0][1]).not.toHaveProperty('file')
+  })
+
+  it('despierta al worker solo después de guardar el partido en cola', async () => {
+    const wake = vi.fn()
+    setWorkerWake(wake)
+    try {
+      await make().enqueue(input, { requestId: 'r-wake' })
+      expect(wake).toHaveBeenCalledTimes(1)
+      expect(runTransaction.mock.invocationCallOrder[0]).toBeLessThan(wake.mock.invocationCallOrder[0])
+      getDoc.mockImplementation(ref => Promise.resolve(ref.kind === 'players' ? found({ orgId: 'org-a', createdBy: 'coach-a' }) : ref.kind === 'orgs' ? found({ plan: 'prueba' }) : ref.kind === 'usage' ? found({ analyses: 15 }) : absent))
+      await expect(make().enqueue(input, { requestId: 'r-sin-cupo' })).rejects.toMatchObject({ code: 'analysis/limit' })
+      expect(wake).toHaveBeenCalledTimes(1)
+    } finally {
+      setWorkerWake(null)
+    }
   })
 
   it('suma el partido nuevo al contador del mes en la misma transacción (PCIT-41)', async () => {

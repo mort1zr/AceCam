@@ -13,7 +13,7 @@ RUN apk add --no-cache ca-certificates ffmpeg python3 \
     && python3 -m pip --python /opt/yt-dlp install --no-cache-dir --only-binary=:all: --require-hashes -r requirements-youtube.txt \
     && apk del .youtube-build \
     && "$ACECAM_YT_DLP" --version && "$ACECAM_FFPROBE" -version
-COPY server/azure-videos/access.js server/azure-videos/bridge.js server/azure-videos/http.js server/azure-videos/importStore.js server/azure-videos/sas.js server/azure-videos/server.js server/azure-videos/youtubeImport.js ./server/azure-videos/
+COPY server/azure-videos/access.js server/azure-videos/bridge.js server/azure-videos/http.js server/azure-videos/importStore.js server/azure-videos/sas.js server/azure-videos/server.js server/azure-videos/wakeWorker.js server/azure-videos/youtubeImport.js ./server/azure-videos/
 COPY server/video-import/download.js server/video-import/errors.js server/video-import/http.js server/video-import/importer.js server/video-import/probe.js server/video-import/youtube.js ./server/video-import/
 COPY src/panel/lib/planes.js src/panel/lib/videoImportProtocol.js src/panel/lib/videoRequirements.js src/panel/lib/videoSources.js ./src/panel/lib/
 USER node

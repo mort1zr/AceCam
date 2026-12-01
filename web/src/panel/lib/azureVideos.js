@@ -20,6 +20,7 @@ export function createAzureVideoClient({ apiUrl, getToken, fetchImpl = (...args)
     throw new TypeError('La API de videos debe usar HTTPS.')
   }
   const endpoint = new URL('/api/videos/sign', base).toString()
+  const wakeEndpoint = new URL('/api/videos/wake-worker', base).toString()
 
   return {
     async sign(path, operation, signal) {
@@ -36,6 +37,21 @@ export function createAzureVideoClient({ apiUrl, getToken, fetchImpl = (...args)
         throw failure('storage/unknown', 'Respuesta inválida de la API de videos.')
       }
       return signed
+    },
+    /** Pide a la API que lance el worker del modelo (ver lib/workerWake.js). Es un aviso: no lanza errores. */
+    async wakeWorker() {
+      try {
+        const token = await getToken()
+        if (!token) return false
+        const response = await fetchImpl(wakeEndpoint, {
+          method: 'POST', keepalive: true,
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: '{}',
+        })
+        return response.ok
+      } catch {
+        return false
+      }
     },
   }
 }

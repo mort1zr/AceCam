@@ -808,6 +808,9 @@ jobs:
           # del worker, que ya lee y escribe en Firestore; la de firmas (FIREBASE_SA) sigue aparte.
           YT_ENABLED: ${{ vars.ACECAM_YOUTUBE_IMPORT_ENABLED }}
           YT_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WORKER }}
+          # Despertar al worker del modelo al encolar un partido (wakeWorker.js). Token de GitHub
+          # de permiso mínimo: solo "Actions: lectura y escritura" sobre este repositorio.
+          WORKER_TOKEN: ${{ secrets.GITHUB_WORKER_TOKEN }}
         run: |
           az extension add --name containerapp --upgrade --only-show-errors
           ENV_VARS=(
@@ -828,6 +831,13 @@ jobs:
           fi
           ENV_VARS+=("ACECAM_YOUTUBE_IMPORT_ENABLED=$youtube")
           echo "youtube=$youtube" >> "$GITHUB_OUTPUT"
+          wake=false
+          if [ -n "$WORKER_TOKEN" ]; then
+            wake=true
+            SECRETS+=("github-worker-token=$WORKER_TOKEN")
+            ENV_VARS+=("GITHUB_WORKER_TOKEN=secretref:github-worker-token" "GITHUB_WORKER_REPO=$GITHUB_REPOSITORY")
+          fi
+          echo "wake=$wake" >> "$GITHUB_OUTPUT"
           # yt-dlp y ffprobe no caben en 0.25 vCPU / 0.5 GiB: la API usa 0.5 vCPU / 1 GiB.
           if az containerapp show -n "$APP_NAME" -g "$RG" -o none 2>/dev/null; then
             az containerapp secret set -n "$APP_NAME" -g "$RG" --secrets "${SECRETS[@]}" -o none
@@ -848,6 +858,7 @@ jobs:
         env:
           URL: ${{ steps.deploy.outputs.url }}
           YOUTUBE: ${{ steps.deploy.outputs.youtube }}
+          WAKE: ${{ steps.deploy.outputs.wake }}
         run: |
           for _ in 1 2 3 4 5 6 7 8 9 10; do
             if [ "$(curl -s --max-time 15 "$URL/healthz")" = "ok" ]; then
@@ -858,6 +869,10 @@ jobs:
               status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://acecam-e93a2.web.app' \
                 -H 'Content-Type: application/json' --data '{}' "$URL/api/videos/import-youtube")
               [ "$status" = "$expected" ] || { echo "::error::La ruta de YouTube debería responder $expected sin sesión y respondió $status."; exit 1; }
+              # Despertar al worker: con token, rechaza sin sesión (401); sin token, no existe (404).
+              expected=404; [ "$WAKE" = "true" ] && expected=401
+              status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Origin: https://acecam-e93a2.web.app' "$URL/api/videos/wake-worker")
+              [ "$status" = "$expected" ] || { echo "::error::La ruta wake-worker debería responder $expected sin sesión y respondió $status."; exit 1; }
               echo "API de videos en línea: $URL (YouTube: $YOUTUBE)"; exit 0
             fi
             sleep 15
@@ -870,6 +885,7 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
           OUTCOME: ${{ steps.deploy.outcome }}
           YOUTUBE: ${{ steps.deploy.outputs.youtube }}
+          WAKE: ${{ steps.deploy.outputs.wake }}
         run: |
           {
             echo "### Despliegue de la API de videos (Azure)"
@@ -880,6 +896,7 @@ jobs:
             echo "| Despliegue | $OUTCOME |"
             echo "| URL | ${URL:-sin URL} |"
             echo "| Importación de YouTube | ${YOUTUBE:-sin dato} |"
+            echo "| Despertar al worker al encolar | ${WAKE:-sin dato} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------- Videos de postulación (PCIT-251) ----------

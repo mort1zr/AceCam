@@ -4,7 +4,7 @@ import { Readable } from 'node:stream'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { createVideoSourceDownloader, createYtDlpResolver, isGoogleVideoUrl, readYouTubeMetadata, youTubeFormat } from './youtube.js'
+import { createVideoSourceDownloader, createYtDlpResolver, isGoogleVideoUrl, readYouTubeMetadata, youTubeDiagnostic, youTubeFormat } from './youtube.js'
 
 const id = 'abcdefghijk'
 const url = `https://www.youtube.com/watch?v=${id}`
@@ -93,6 +93,42 @@ describe('Proveedor de YouTube (sin ejecución de extractor ni red externa)', ()
       execute.mockRejectedValueOnce(failure)
       await expect(resolver({ url, maxBytes: 100 })).rejects.toMatchObject({ code, message: expect.not.stringContaining('secret') })
     }
+  })
+
+  it('distingue el bloqueo de YouTube a servidores de un video privado o con restricción de edad', async () => {
+    const execute = vi.fn()
+    const log = { warn: vi.fn() }
+    const resolver = createYtDlpResolver({ executable: resolve('yt-dlp'), execute, log })
+    for (const [stderr, code] of [
+      ["ERROR: [youtube] abcdefghijk: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp?x=secret", 'import/youtube-blocked'],
+      ["ERROR: [youtube] abcdefghijk: Sign in to confirm you're not a bot", 'import/youtube-blocked'],
+      ['ERROR: [youtube] abcdefghijk: Sign in to confirm your age. This video may be inappropriate for some users.', 'import/youtube-unavailable'],
+      ['WARNING: algo\nERROR: [youtube] abcdefghijk: HTTP Error 429: Too Many Requests', 'import/youtube-service'],
+    ]) {
+      execute.mockRejectedValueOnce({ stderr })
+      await expect(resolver({ url, maxBytes: 100 })).rejects.toMatchObject({ code, message: expect.not.stringContaining('secret') })
+    }
+    const logged = log.warn.mock.calls.map(([line]) => JSON.parse(line))
+    expect(logged.map(entry => entry.codigo)).toEqual(['import/youtube-blocked', 'import/youtube-blocked', 'import/youtube-unavailable', 'import/youtube-service'])
+    expect(logged[0].detalle).toMatch(/^ERROR: \[youtube\] abcdefghijk: Sign in to confirm you’re not a bot/)
+    expect(logged[0].detalle).not.toMatch(/secret|github\.com/)
+    expect(logged[3].detalle).toBe('ERROR: [youtube] abcdefghijk: HTTP Error 429: Too Many Requests')
+  })
+
+  it('registra qué dato de YouTube no cumplió, sin títulos, enlaces ni cookies', async () => {
+    const log = { warn: vi.fn() }
+    const execute = vi.fn(async () => ({ stdout: report({ availability: 'unlisted', title: 'Título privado', http_headers: { Cookie: 'secret' } }) }))
+    const resolver = createYtDlpResolver({ executable: resolve('yt-dlp'), execute, log })
+    await expect(resolver({ url, maxBytes: 100 })).rejects.toMatchObject({ code: 'import/youtube-unavailable' })
+    const [line] = log.warn.mock.calls[0]
+    expect(JSON.parse(line)).toMatchObject({ evento: 'youtube', codigo: 'import/youtube-unavailable', availability: 'unlisted', ext: 'mp4' })
+    expect(line).not.toMatch(/Título privado|secret|googlevideo/)
+  })
+
+  it('acota la línea de diagnóstico y quita los enlaces', () => {
+    expect(youTubeDiagnostic('ERROR: ' + 'x'.repeat(400))).toHaveLength(300)
+    expect(youTubeDiagnostic('ERROR: falla en https://a.example/p?token=1 y http://b.example')).toBe('ERROR: falla en <url> y <url>')
+    expect(youTubeDiagnostic('')).toBe('')
   })
 
   it('cancela y acota consultas aunque el ejecutor no termine', async () => {
