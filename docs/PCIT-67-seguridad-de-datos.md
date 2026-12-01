@@ -192,6 +192,18 @@ integración de Google y una invitación pendiente; club B con sus dos miembros.
 | `platformAudit` | listar | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Igual que leer. |
 | `platformAudit/{nueva} sin cambio asociado` | crear | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Una entrada solo se crea junto con el cambio que registra. |
 | `platformAudit/audit-1` | borrar | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | Nadie edita ni borra la bitácora. |
+| `legalAcceptances/{uid propio}` | leer | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | Cada cuenta consulta su propia constancia de aceptación. |
+| `legalAcceptances/coach-a` | leer | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | La constancia es privada de su titular y de la plataforma. |
+| `legalAcceptances` | listar | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Solo la plataforma consulta todas las constancias. |
+| `legalAcceptances/{uid propio}` | crear | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | El titular registra versiones y fecha de servidor; la constancia es inmutable. |
+| `privacyRequests/request-a` | leer | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | Solo la plataforma consulta solicitudes de privacidad. |
+| `privacyRequests/{nueva}` | crear | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | La plataforma registra solicitudes recibidas sin ejecutar borrados. |
+| `privacyRequests/request-a` | editar | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ | La plataforma avanza el estado sin modificar el contenido recibido. |
+| `applications/app-a/history/{evento}` | leer | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | El historial de revisión solo lo consulta el equipo del club. |
+| `applications/app-a/comments/{comentario}` | leer | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | Los comentarios internos solo los consulta el equipo del club. |
+| `applications/app-a/comments/{nuevo}` | crear | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | El autor autenticado agrega comentarios inmutables a su equipo. |
+| `orgs/org-a/recruitmentIntegrations/googleForms/syncStatus/latest` | leer | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Solo quien gestiona la integración consulta el resumen. |
+| `orgs/org-a/recruitmentIntegrations/googleForms/syncStatus/latest` | crear | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ | ❌ | Solo quien gestiona la integración guarda cantidades con autor y fecha. |
 | `Storage orgs/org-a/matches/m-a/video.mp4` | leer | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | El video del partido lo ven quienes gestionan el partido (PCIT-24, PCIT-39). |
 | `Storage orgs/org-a/matches/{nuevo}/video.mp4` | crear | ❌ | ❌ | ✅ | ✅ | ✅ | ❌ | ❌ | ❌ | Cualquier miembro sube el video de un partido nuevo de su club, a su nombre. |
 | `Storage orgs/org-a/matches/m-a/video.mp4` | borrar | ❌ | ❌ | ✅ | ❌ | ✅ | ❌ | ❌ | ❌ | Borran quienes gestionan el partido. |
