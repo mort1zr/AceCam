@@ -2,6 +2,7 @@
 
 [![CI de la web](https://github.com/mort1zr/Proyecto_Carrera_III_Tenis/actions/workflows/web-ci.yml/badge.svg?branch=main)](https://github.com/mort1zr/Proyecto_Carrera_III_Tenis/actions/workflows/web-ci.yml)
 [![Despliegue en Firebase Hosting](https://github.com/mort1zr/Proyecto_Carrera_III_Tenis/actions/workflows/deploy-web.yml/badge.svg?branch=main)](https://github.com/mort1zr/Proyecto_Carrera_III_Tenis/actions/workflows/deploy-web.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
 Panel para gestionar jugadores, analizar videos de tenis y consultar estadísticas
 y el video procesado.
@@ -54,3 +55,14 @@ entorno Python se descargan en cada PC; no están incluidos en Git.
 
 La ejecución descrita usa emuladores locales y el proyecto `demo-acecam`.
 El checkout es una simulación; no realiza cobros ni activa una suscripción real.
+
+## Licencia
+
+Este proyecto se distribuye bajo la [GNU Affero General Public License v3.0](LICENSE)
+(AGPL-3.0). Se eligió AGPL-3.0 porque el worker de `model/` usa
+[Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics), que por
+defecto se licencia bajo AGPL-3.0 (salvo que se adquiera una licencia
+Ultralytics Enterprise). AGPL-3.0 exige que, si una versión modificada de
+AceCam se ofrece como servicio a través de una red (como esta web), el
+código fuente de esa versión modificada se ponga a disposición de sus
+usuarios.
