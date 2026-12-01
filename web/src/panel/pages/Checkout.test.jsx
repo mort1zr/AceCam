@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAuth } from '../context/AuthContext.js'
 import { usePruebaDisponible } from '../hooks/usePruebaDisponible.js'
 import Checkout from './Checkout.jsx'
-import enlaces from '../lib/stripeEnlaces.json'
+import { enlaceDePago } from '../lib/preciosPlanes.js'
 
 vi.mock('../context/AuthContext.js', () => ({ useAuth: vi.fn() }))
 vi.mock('../hooks/usePruebaDisponible.js', () => ({ usePruebaDisponible: vi.fn() }))
@@ -29,7 +29,7 @@ it('lleva a Stripe con el enlace del plan y periodo, y la organización como ref
   render(<MemoryRouter initialEntries={['/checkout?plan=pro&ciclo=anual']}><Checkout session={{ orgId: 'org-1' }} irA={irA} /></MemoryRouter>)
   fireEvent.submit(document.getElementById('checkout-pago'))
   const destino = new URL(irA.mock.calls[0][0])
-  expect(destino.origin + destino.pathname).toBe(enlaces.pro.anual.url)
+  expect(destino.origin + destino.pathname).toBe(enlaceDePago('pro', 'anual', window.location.origin).url)
   expect(destino.searchParams.get('client_reference_id')).toBe('org-1')
 })
 
@@ -37,12 +37,12 @@ it('Básico usa el enlace con prueba solo si la organización aún no la usó', 
   const irA = vi.fn()
   render(<MemoryRouter initialEntries={['/checkout?plan=basico']}><Checkout session={{ orgId: 'org-1' }} irA={irA} /></MemoryRouter>)
   fireEvent.submit(document.getElementById('checkout-pago'))
-  expect(irA.mock.calls[0][0].startsWith(enlaces.basico.mensual.urlPrueba)).toBe(true)
+  expect(irA.mock.calls[0][0].startsWith(enlaceDePago('basico', 'mensual', window.location.origin).urlPrueba)).toBe(true)
   cleanup()
   usePruebaDisponible.mockReturnValue(false)
   render(<MemoryRouter initialEntries={['/checkout?plan=basico']}><Checkout session={{ orgId: 'org-1' }} irA={irA} /></MemoryRouter>)
   fireEvent.submit(document.getElementById('checkout-pago'))
-  expect(irA.mock.calls[1][0].startsWith(enlaces.basico.mensual.url)).toBe(true)
+  expect(irA.mock.calls[1][0].startsWith(enlaceDePago('basico', 'mensual', window.location.origin).url)).toBe(true)
 })
 
 it('al volver de Stripe guarda el plan y periodo pagados y muestra la confirmación', async () => {
@@ -90,4 +90,9 @@ it('Básico se cobra sin prueba si la organización ya contrató antes (PCIT-172
   expect(screen.queryByText('1 mes de prueba gratis')).toBeNull()
   expect(screen.queryByRole('button', { name: /Empezar prueba gratis/ })).toBeNull()
   expect(screen.getByRole('button', { name: /Pagar con Stripe/ })).toBeTruthy()
+})
+
+it('cada dominio tiene su enlace de Stripe y uno desconocido usa el de la web publicada', () => {
+  expect(enlaceDePago('ultra', 'mensual', 'http://localhost:5173')).not.toEqual(enlaceDePago('ultra', 'mensual', 'https://acecam-e93a2.web.app'))
+  expect(enlaceDePago('ultra', 'mensual', 'https://otro.ejemplo')).toEqual(enlaceDePago('ultra', 'mensual', 'https://acecam-e93a2.web.app'))
 })

@@ -1,40 +1,104 @@
 {
   "basico": {
     "mensual": {
-      "url": "https://buy.stripe.com/test_8x27sNeBngXsciw1PA6Ri0a",
       "monto": 500,
       "moneda": "usd",
-      "urlPrueba": "https://buy.stripe.com/test_6oUcN7eBnfTo96k2TE6Ri0b"
+      "sitios": {
+        "https://acecam-e93a2.web.app": {
+          "url": "https://buy.stripe.com/test_28EfZjal7bD8ciw9i26Ri0m",
+          "urlPrueba": "https://buy.stripe.com/test_7sY4gB9h36iO2HWeCm6Ri0n"
+        },
+        "https://acecam-e93a2.firebaseapp.com": {
+          "url": "https://buy.stripe.com/test_6oU3cx2SF6iOdmAgKu6Ri0o",
+          "urlPrueba": "https://buy.stripe.com/test_bJedRbdxj22ydmAdyi6Ri0p"
+        },
+        "http://localhost:5173": {
+          "url": "https://buy.stripe.com/test_8x27sNeBngXsciw1PA6Ri0a",
+          "urlPrueba": "https://buy.stripe.com/test_6oUcN7eBnfTo96k2TE6Ri0b"
+        }
+      }
     },
     "anual": {
-      "url": "https://buy.stripe.com/test_5kQfZjdxj5eK0zO0Lw6Ri0i",
       "monto": 5500,
       "moneda": "usd",
-      "urlPrueba": "https://buy.stripe.com/test_7sYdRbctf4aG3M00Lw6Ri0j"
+      "sitios": {
+        "https://acecam-e93a2.web.app": {
+          "url": "https://buy.stripe.com/test_6oU28tgJvdLg4Q465Q6Ri0q",
+          "urlPrueba": "https://buy.stripe.com/test_7sYaEZeBnbD8bes2TE6Ri0r"
+        },
+        "https://acecam-e93a2.firebaseapp.com": {
+          "url": "https://buy.stripe.com/test_eVq00l78V36C5U8eCm6Ri0s",
+          "urlPrueba": "https://buy.stripe.com/test_28EdRb3WJcHc1DS1PA6Ri0t"
+        },
+        "http://localhost:5173": {
+          "url": "https://buy.stripe.com/test_5kQfZjdxj5eK0zO0Lw6Ri0i",
+          "urlPrueba": "https://buy.stripe.com/test_7sYdRbctf4aG3M00Lw6Ri0j"
+        }
+      }
     }
   },
   "pro": {
     "mensual": {
-      "url": "https://buy.stripe.com/test_28EbJ3bpbePk82ggKu6Ri0e",
       "monto": 2000,
-      "moneda": "usd"
+      "moneda": "usd",
+      "sitios": {
+        "https://acecam-e93a2.web.app": {
+          "url": "https://buy.stripe.com/test_00w4gB64R8qWfuIfGq6Ri0u"
+        },
+        "https://acecam-e93a2.firebaseapp.com": {
+          "url": "https://buy.stripe.com/test_3cI7sN8cZ0Yu96k3XI6Ri0v"
+        },
+        "http://localhost:5173": {
+          "url": "https://buy.stripe.com/test_28EbJ3bpbePk82ggKu6Ri0e"
+        }
+      }
     },
     "anual": {
-      "url": "https://buy.stripe.com/test_28E28t8cZaz43M0cue6Ri0k",
       "monto": 22000,
-      "moneda": "usd"
+      "moneda": "usd",
+      "sitios": {
+        "https://acecam-e93a2.web.app": {
+          "url": "https://buy.stripe.com/test_14AbJ38cZgXsbeseCm6Ri0w"
+        },
+        "https://acecam-e93a2.firebaseapp.com": {
+          "url": "https://buy.stripe.com/test_4gMdRbctf0Yu0zO0Lw6Ri0x"
+        },
+        "http://localhost:5173": {
+          "url": "https://buy.stripe.com/test_28E28t8cZaz43M0cue6Ri0k"
+        }
+      }
     }
   },
   "ultra": {
     "mensual": {
-      "url": "https://buy.stripe.com/test_fZu28tfFr4aG82g1PA6Ri0g",
       "monto": 5000,
-      "moneda": "usd"
+      "moneda": "usd",
+      "sitios": {
+        "https://acecam-e93a2.web.app": {
+          "url": "https://buy.stripe.com/test_aFa8wR78VePk6YcfGq6Ri0y"
+        },
+        "https://acecam-e93a2.firebaseapp.com": {
+          "url": "https://buy.stripe.com/test_dRmdRb9h36iO5U80Lw6Ri0z"
+        },
+        "http://localhost:5173": {
+          "url": "https://buy.stripe.com/test_fZu28tfFr4aG82g1PA6Ri0g"
+        }
+      }
     },
     "anual": {
-      "url": "https://buy.stripe.com/test_9B6aEZal75eKciweCm6Ri0l",
       "monto": 55000,
-      "moneda": "usd"
+      "moneda": "usd",
+      "sitios": {
+        "https://acecam-e93a2.web.app": {
+          "url": "https://buy.stripe.com/test_6oU8wR50Naz42HWfGq6Ri0A"
+        },
+        "https://acecam-e93a2.firebaseapp.com": {
+          "url": "https://buy.stripe.com/test_aFa00l0Kxaz40zO65Q6Ri0B"
+        },
+        "http://localhost:5173": {
+          "url": "https://buy.stripe.com/test_9B6aEZal75eKciweCm6Ri0l"
+        }
+      }
     }
   }
 }
