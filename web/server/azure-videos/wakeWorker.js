@@ -4,7 +4,7 @@
 // 10 horas), así que la web avisa aquí al encolar un partido (web/src/panel/lib/workerWake.js).
 // Solo lanza el workflow si quien avisa es miembro activo (entrenador o administrador) y su
 // organización tiene un partido "en cola", y como mucho una vez por minuto por instancia.
-// El token de GitHub (GITHUB_WORKER_TOKEN) solo puede lanzar workflows de este repositorio.
+// El token de GitHub (secreto de Actions WORKER_TOKEN, en la app GITHUB_WORKER_TOKEN) solo puede lanzar workflows de este repositorio.
 //
 // Respuestas: 202 lanzado · 200 sin cola o lanzado hace poco · 401 sin sesión · 403 sin permiso
 //             · 502 GitHub rechazó el aviso. Siempre sin datos personales en el cuerpo.

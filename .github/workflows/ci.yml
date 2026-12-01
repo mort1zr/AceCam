@@ -810,7 +810,7 @@ jobs:
           YT_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WORKER }}
           # Despertar al worker del modelo al encolar un partido (wakeWorker.js). Token de GitHub
           # de permiso mínimo: solo "Actions: lectura y escritura" sobre este repositorio.
-          WORKER_TOKEN: ${{ secrets.GITHUB_WORKER_TOKEN }}
+          WORKER_TOKEN: ${{ secrets.WORKER_TOKEN }}  # GitHub no admite secretos que empiecen con GITHUB_
         run: |
           az extension add --name containerapp --upgrade --only-show-errors
           ENV_VARS=(
