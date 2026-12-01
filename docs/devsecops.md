@@ -262,7 +262,7 @@ costos en [PCIT-222 · Videos en Azure](PCIT-222-videos-en-azure.md).
 | `VITE_AZURE_YOUTUBE_IMPORT_ENABLED` | Variable | `true` habilita **Usar enlace** en Analizar video. Créala junto con la anterior: si la API no tiene la ruta, el usuario vería un error |
 | `FIREBASE_SERVICE_ACCOUNT_AZURE` | Secreto | Cuenta de servicio de Firebase de **solo lectura** para la API |
 | `FIREBASE_SERVICE_ACCOUNT_WORKER` | Secreto | Cuenta de servicio de Firebase con escritura en Firestore. La usan el worker, el servicio de postulaciones y la importación de YouTube de la API (`FIREBASE_SERVICE_ACCOUNT_YOUTUBE_IMPORT` en la Container App). Se reutiliza para no gestionar otra clave; el rol de Firestore vale para toda la base, así que una cuenta aparte solo daría revocación y auditoría por separado. Para separarla: crea otra cuenta con el rol *Usuario de Cloud Datastore* y cambia el secreto que lee el job `desplegar` |
-| `GITHUB_WORKER_TOKEN` | Secreto | Token *fine-grained* de GitHub con **un solo permiso: Actions, lectura y escritura**, y **solo sobre este repositorio**. La API de videos lo usa para lanzar **Worker del modelo** en cuanto se encola un partido (`POST /api/videos/wake-worker`). Sin él, la ruta no existe y el worker depende del horario. Ver §5.5 |
+| `WORKER_TOKEN` | Secreto | Token *fine-grained* de GitHub con **un solo permiso: Actions, lectura y escritura**, y **solo sobre este repositorio**. La API de videos lo usa para lanzar **Worker del modelo** en cuanto se encola un partido (`POST /api/videos/wake-worker`). Dentro de la Container App llega como `GITHUB_WORKER_TOKEN`. (El secreto no puede llamarse `GITHUB_…`: GitHub no admite ese prefijo.) Sin él, la ruta no existe y el worker depende del horario. Ver §5.5 |
 
 ### 5.3 Qué hacer si falla
 
@@ -274,8 +274,8 @@ costos en [PCIT-222 · Videos en Azure](PCIT-222-videos-en-azure.md).
 | "Comprobar la API publicada": la ruta de YouTube responde 404 con la variable en `true` | Falta el secreto `FIREBASE_SERVICE_ACCOUNT_WORKER` (el despliegue lo avisa y deja la ruta apagada) |
 | Importar desde YouTube falla con `import/youtube-service` o `import/youtube-unavailable` con un video que sí existe | YouTube suele bloquear descargas desde IP de nube ("confirma que no eres un bot"). Revisa los registros de `acecam-videos-api`. Si es eso, apaga `ACECAM_YOUTUBE_IMPORT_ENABLED` y `VITE_AZURE_YOUTUBE_IMPORT_ENABLED` y usa **Subir archivo** |
 | La API no responde (`/healthz`) | Portal → `acecam-videos-api` → Registros. Suele ser el secreto `FIREBASE_SERVICE_ACCOUNT_AZURE` vencido o revocado |
-| Un partido se queda **En cola** | Actions → **Worker del modelo**: mira la última ejecución. Al encolar, la web pide a la API que lo lance (§5.5); si no hay ninguna ejecución reciente, revisa que exista el secreto `GITHUB_WORKER_TOKEN` y que no esté vencido (el resumen del despliegue de la API dice "Despertar al worker al encolar: true"). Mientras tanto, lánzalo con **Run workflow**: procesa toda la cola |
-| La API registra `No se pudo lanzar el worker: GitHub respondió 401` (o 403/404) | El token `GITHUB_WORKER_TOKEN` venció, se revocó o no tiene el permiso Actions sobre el repositorio. Crea otro (§5.5) y vuelve a desplegar |
+| Un partido se queda **En cola** | Actions → **Worker del modelo**: mira la última ejecución. Al encolar, la web pide a la API que lo lance (§5.5); si no hay ninguna ejecución reciente, revisa que exista el secreto `WORKER_TOKEN` y que no esté vencido (el resumen del despliegue de la API dice "Despertar al worker al encolar: true"). Mientras tanto, lánzalo con **Run workflow**: procesa toda la cola |
+| La API registra `No se pudo lanzar el worker: GitHub respondió 401` (o 403/404) | El token `WORKER_TOKEN` venció, se revocó o no tiene el permiso Actions sobre el repositorio. Crea otro (§5.5) y vuelve a desplegar |
 | Un partido pasa a **Error** por duración | El video supera `MAX_SECONDS` de `worker.yml` (600 s). Un video más largo no cabe en el límite de 6 h de un runner |
 | El crédito baja rápido | Revisa en Cost Management qué recurso consume. Lo habitual es el worker con videos largos |
 
@@ -336,7 +336,8 @@ y esta lanza el workflow con la API de GitHub. El horario queda de respaldo.
 3. **Resource owner:** mort1zr. **Repository access:** *Only select repositories* → `AceCam`.
 4. **Permissions → Repository permissions → Actions: Read and write.** Ningún otro permiso.
 5. **Generate token**, copiarlo y guardarlo en el repositorio como secreto de Actions
-   `GITHUB_WORKER_TOKEN` (Settings → Secrets and variables → Actions → New repository secret).
+   `WORKER_TOKEN` (Settings → Secrets and variables → Actions → New repository secret). No puede
+   llamarse `GITHUB_…`: GitHub reserva ese prefijo.
    No pegarlo en chats ni en archivos.
 6. Volver a desplegar (un push a `main`). El resumen de "Azure: desplegar la API de videos" debe
    decir **Despertar al worker al encolar: true**.
