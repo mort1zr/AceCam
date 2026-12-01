@@ -7,9 +7,11 @@ name: Worker del modelo
 # crédito en semanas. Como el repositorio es público, los runners de GitHub son gratis
 # (4 vCPU y 16 GB). Los videos siguen en Azure Blob y el estado en Firestore: aquí solo se procesa.
 #
-# Cada 10 minutos mira si hay partidos "en cola". Si hay, descarga la imagen del worker que
-# publicó el pipeline (ghcr.io/mort1zr/acecam-worker:latest, solo tras la puerta de seguridad)
-# y procesa uno. Ver docs/devsecops.md §5.
+# Mira si hay partidos "en cola". Si hay, descarga la imagen del worker que publicó el pipeline
+# (ghcr.io/mort1zr/acecam-worker:latest, solo tras la puerta de seguridad) y procesa la cola.
+# Lo lanza la API de videos en cuanto la web encola un partido (POST /api/videos/wake-worker);
+# el horario es solo de respaldo, porque GitHub no lo cumple (hubo huecos de 10 horas).
+# Ver docs/devsecops.md §5.
 
 on:
   schedule:
@@ -26,7 +28,7 @@ concurrency:
 
 jobs:
   procesar:
-    name: "Procesar un partido en cola"
+    name: "Procesar los partidos en cola"
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # 600 s de video a unos 22 min por minuto (4 vCPU) más la carga del modelo, con margen.
@@ -36,10 +38,15 @@ jobs:
       contents: read
       id-token: write # token OIDC para leer y escribir los videos en Azure Blob, sin claves
       packages: read  # descargar la imagen del worker de GitHub Packages
+      actions: write  # volver a lanzarse si al llegar al tope todavía queda cola
     env:
       WORKER_IMAGE: ghcr.io/mort1zr/acecam-worker:latest
       # Tope de duración del video (PCIT-228): en estos runners entra un video de hasta 10 min.
       MAX_SECONDS: "600"
+      # Una ejecución procesa la cola entera, hasta estos topes: no empieza un partido nuevo
+      # después de 2 h, para que el más largo (unas 3,5 h) termine dentro de timeout-minutes.
+      MAX_MATCHES: "10"
+      MAX_START_SECONDS: "7200"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,6 +83,7 @@ jobs:
           echo "token_file=$token_file" >> "$GITHUB_ENV"
 
       - name: Procesar
+        id: procesar
         if: steps.cola.outputs.hay == 'true'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -88,18 +96,46 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker pull --quiet "$WORKER_IMAGE"
           docker logout ghcr.io
-          docker run --rm \
-            -v "$token_file:/var/run/azure/token:ro" \
-            -e AZURE_FEDERATED_TOKEN_FILE=/var/run/azure/token \
-            -e AZURE_CLIENT_ID -e AZURE_TENANT_ID -e AZURE_STORAGE_ACCOUNT \
-            -e AZURE_STORAGE_CONTAINER=videos -e FIREBASE_PROJECT_ID=acecam-e93a2 \
-            -e FIREBASE_SERVICE_ACCOUNT -e "ACECAM_MAX_DURATION_SECONDS=$MAX_SECONDS" \
-            "$WORKER_IMAGE"
+          # El contenedor procesa un partido y termina; se repite mientras quede cola.
+          processed=0
+          while [ "$processed" -lt "$MAX_MATCHES" ] && [ "$SECONDS" -lt "$MAX_START_SECONDS" ]; do
+            if [ "$processed" -gt 0 ]; then
+              hay=$(GITHUB_OUTPUT='' python model/scripts/queued_matches.py | sed -n 's/^hay=//p')
+              [ "$hay" = "true" ] || break
+            fi
+            docker run --rm \
+              -v "$token_file:/var/run/azure/token:ro" \
+              -e AZURE_FEDERATED_TOKEN_FILE=/var/run/azure/token \
+              -e AZURE_CLIENT_ID -e AZURE_TENANT_ID -e AZURE_STORAGE_ACCOUNT \
+              -e AZURE_STORAGE_CONTAINER=videos -e FIREBASE_PROJECT_ID=acecam-e93a2 \
+              -e FIREBASE_SERVICE_ACCOUNT -e "ACECAM_MAX_DURATION_SECONDS=$MAX_SECONDS" \
+              "$WORKER_IMAGE" || { failed=1; echo "::warning::El worker terminó con error; el resto de la cola espera a la próxima ejecución."; }
+            processed=$((processed + 1))
+            [ "${failed:-0}" = 0 ] || break
+          done
+          echo "procesados=$processed" >> "$GITHUB_OUTPUT"
+          echo "fallo=${failed:-0}" >> "$GITHUB_OUTPUT"
+          exit "${failed:-0}"
+
+      # Si se llegó al tope de partidos o de tiempo y aún hay cola, el worker se vuelve a lanzar
+      # (GITHUB_TOKEN sí puede lanzar workflow_dispatch). No lo hace tras un error.
+      - name: Seguir con el resto de la cola
+        if: steps.procesar.outputs.fallo == '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_WORKER }}
+        run: |
+          hay=$(GITHUB_OUTPUT='' python model/scripts/queued_matches.py | sed -n 's/^hay=//p')
+          if [ "$hay" = "true" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/worker.yml/dispatches" -f ref=main
+            echo "Quedan partidos en cola: se lanzó otra ejecución."
+          fi
 
       - name: Resumen
         if: always()
         env:
           HAY: ${{ steps.cola.outputs.hay }}
+          PROCESADOS: ${{ steps.procesar.outputs.procesados }}
           OUTCOME: ${{ job.status }}
         run: |
           {
@@ -108,6 +144,7 @@ jobs:
             echo "| Paso | Resultado |"
             echo "| --- | --- |"
             echo "| Partidos en cola | ${HAY:-sin dato} |"
+            echo "| Partidos procesados | ${PROCESADOS:-0} |"
             echo "| Imagen | \`$WORKER_IMAGE\` |"
             echo "| Duración máxima del video | $MAX_SECONDS s |"
             echo "| Resultado | $OUTCOME |"

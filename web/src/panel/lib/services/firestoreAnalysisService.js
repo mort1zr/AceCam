@@ -3,6 +3,7 @@ import { analysisSignature, hashAnalysisSignature, normalizedMatch, throwIfAbort
 import { limitError, nextUsage, planLimit, quotaReached, usageRef } from '../usage.js'
 import { isStorageVideoPath } from '../videoImportProtocol.js'
 import { planVigente } from '../planes.js'
+import { notifyMatchQueued } from '../workerWake.js'
 
 export function checkQuota(org, counter) {
   if (org.data()?.archived === true) throw Object.assign(new Error('Organization archived'), { code: 'analysis/archived' })
@@ -97,6 +98,7 @@ export function createFirestoreAnalysisService({ db, orgId, actorId, role = 'coa
       return match
     })
     uploaded.delete(requestId)
+    notifyMatchQueued()
     return { ...saved, id: reference.id }
   }
 

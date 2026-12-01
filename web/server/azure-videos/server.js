@@ -6,6 +6,9 @@
 //   FIREBASE_PROJECT_ID       proyecto de Firebase (acecam-e93a2)
 //   FIREBASE_SERVICE_ACCOUNT  JSON de la cuenta de servicio de solo lectura de Firestore (secreto)
 //   ALLOWED_ORIGIN            origen exacto de la web (https://acecam-e93a2.web.app)
+//   GITHUB_WORKER_TOKEN       token de GitHub que solo lanza workflows de Actions (secreto). Sin él, no hay
+//                             POST /api/videos/wake-worker (ver wakeWorker.js)
+//   GITHUB_WORKER_REPO        repositorio del workflow del worker (mort1zr/AceCam)
 //   PORT                      por defecto, 8080
 
 import { createServer } from 'node:http'
@@ -19,6 +22,7 @@ import { createAzureVideoHandler } from './http.js'
 import { createAzureVideoImportStore } from './importStore.js'
 import { createSasSigner } from './sas.js'
 import { createAzureYouTubeImportHandler, YOUTUBE_IMPORT_PATH } from './youtubeImport.js'
+import { createGitHubWorkflowDispatcher, createWakeWorkerHandler, WAKE_WORKER_PATH } from './wakeWorker.js'
 
 function required(name) {
   const value = process.env[name]
@@ -65,6 +69,20 @@ if (process.env.ACECAM_YOUTUBE_IMPORT_ENABLED === 'true') {
   })
 }
 
+// Despertar al worker del modelo (wakeWorker.js). Sin GITHUB_WORKER_TOKEN, la ruta no existe.
+let handleWake
+if (process.env.GITHUB_WORKER_TOKEN) {
+  handleWake = createWakeWorkerHandler({
+    origin,
+    verifyIdToken,
+    db: getFirestore(firebase),
+    dispatch: createGitHubWorkflowDispatcher({
+      token: process.env.GITHUB_WORKER_TOKEN,
+      repository: required('GITHUB_WORKER_REPO'),
+    }),
+  })
+}
+
 createServer(async (incoming, outgoing) => {
   const started = Date.now()
   let status = 500
@@ -75,7 +93,8 @@ createServer(async (incoming, outgoing) => {
       return
     }
     const isYouTube = incoming.url?.split('?')[0] === YOUTUBE_IMPORT_PATH
-    if (isYouTube && !handleYouTube) {
+    const isWake = incoming.url?.split('?')[0] === WAKE_WORKER_PATH
+    if ((isYouTube && !handleYouTube) || (isWake && !handleWake)) {
       status = 404
       outgoing.writeHead(status).end()
       return
@@ -88,7 +107,7 @@ createServer(async (incoming, outgoing) => {
       outgoing.writeHead(413).end()
       return
     }
-    const response = await (isYouTube ? handleYouTube : handler)(request)
+    const response = await (isYouTube ? handleYouTube : isWake ? handleWake : handler)(request)
     status = response.status
     if (!outgoing.destroyed) await sendResponse(outgoing, response)
   } catch (error) {
