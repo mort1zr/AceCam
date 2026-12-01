@@ -25,6 +25,9 @@ const Login = lazy(() => import('./panel/pages/Login.jsx'))
 const Partidos = conPanel(() => import('./panel/pages/Partidos.jsx'))
 const PlatformAdmin = lazy(() => import('./panel/pages/admin/PlatformAdmin.jsx'))
 const AdminDirectory = lazy(() => import('./panel/pages/admin/AdminDirectory.jsx'))
+const AdminOverview = lazy(() => import('./panel/pages/admin/AdminOverview.jsx'))
+const AdminAnalyses = lazy(() => import('./panel/pages/admin/AdminAnalyses.jsx'))
+const AdminPrivacy = lazy(() => import('./panel/pages/admin/AdminPrivacy.jsx'))
 const AdminAudit = lazy(() => import('./panel/pages/admin/AdminAudit.jsx'))
 const Precios = lazy(() => import('./landing/pages/Precios.jsx'))
 const Postular = lazy(() => import('./landing/pages/Postular.jsx'))
@@ -52,7 +55,11 @@ export default function App() {
 
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/admin" element={<PlatformAdmin />}>
-          <Route index element={<AdminDirectory />} />
+          <Route index element={<AdminOverview />} />
+          <Route path="organizaciones" element={<AdminDirectory view="organizations" />} />
+          <Route path="usuarios" element={<AdminDirectory view="users" />} />
+          <Route path="analisis" element={<AdminAnalyses />} />
+          <Route path="privacidad" element={<AdminPrivacy />} />
           <Route path="auditoria" element={<AdminAudit />} />
         </Route>
 

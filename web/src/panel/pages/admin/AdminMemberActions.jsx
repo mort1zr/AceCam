@@ -28,18 +28,19 @@ export default function AdminMemberActions({ db, uid, member, labels, onSaved })
   const [confirmAccess, setConfirmAccess] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [reason, setReason] = useState('')
   const control = 'rounded-lg border border-line bg-surface px-3 py-2 text-sm disabled:opacity-50'
   const accessLabel = member.suspended ? t.reactivate : t.suspend
 
   async function submit(event) {
     event.preventDefault()
-    if (saving || (!confirmAccess && role === member.role)) return
+    if (saving || (confirmAccess ? reason.trim().length < 5 : role === member.role)) return
     setSaving(true)
     setError('')
     try {
       if (confirmAccess) {
         await changePlatformMemberSuspension(db, uid, {
-          id: member.id, expectedSuspended: member.suspended, suspended: !member.suspended,
+          id: member.id, expectedSuspended: member.suspended, suspended: !member.suspended, reason: reason.trim(),
         })
       } else {
         await changePlatformMemberRole(db, uid, { id: member.id, expectedRole: member.role, role })
@@ -69,12 +70,15 @@ export default function AdminMemberActions({ db, uid, member, labels, onSaved })
           {ROLES.map(value => <option key={value} value={value}>{labels[value]}</option>)}
         </select>
       </label>}
+      {confirmAccess && <label className="grid gap-1">Motivo del cambio de acceso<textarea required minLength={5} maxLength={500} value={reason} disabled={saving} onChange={event => setReason(event.target.value)} /></label>}
+      {member.suspensionReason && <p className="text-sm">Último motivo: {member.suspensionReason}</p>}
       {error && <p role="alert">{error}</p>}
       <div className="flex flex-wrap gap-2">
-        <button type="submit" className={control} disabled={saving || (!confirmAccess && role === member.role)}>{t.save}</button>
+        <button type="submit" className={control} disabled={saving || (confirmAccess ? reason.trim().length < 5 : role === member.role)}>{t.save}</button>
         <button type="button" className={control} disabled={saving} onClick={() => {
           setRole(null)
           setConfirmAccess(false)
+          setReason('')
           setError('')
         }}>{t.cancel}</button>
       </div>

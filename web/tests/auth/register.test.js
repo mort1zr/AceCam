@@ -33,13 +33,14 @@ afterAll(async () => {
   if (app) await deleteApp(app)
 })
 
-const account = { name: 'Coach Nuevo', orgName: 'Universidad Nueva', email: 'Nuevo@AceCam.test', password: 'acecam123' }
+const account = { legalAccepted: true, name: 'Coach Nuevo', orgName: 'Universidad Nueva', email: 'Nuevo@AceCam.test', password: 'acecam123' }
 
 describe('registro con las reglas reales', () => {
   it('crea la cuenta, su organización y su ficha de coach', async () => {
     const { user, orgId } = await service.registerCoach(account)
 
     expect(user.email).toBe('nuevo@acecam.test')
+    expect((await getDoc(doc(db, 'legalAcceptances', user.uid))).data()).toMatchObject({ termsVersion: 'terms-2026-11-05', privacyVersion: 'privacy-2026-11-24' })
     expect(user.displayName).toBe('Coach Nuevo')
     const profile = (await getDoc(doc(db, 'users', user.uid))).data()
     expect(profile).toMatchObject({ email: 'nuevo@acecam.test', displayName: 'Coach Nuevo', orgId, role: 'coach' })
@@ -79,9 +80,10 @@ describe('registro con invitación (PCIT-40 y PCIT-220)', () => {
     await invitarMiembro({ db, orgId, uid: owner.uid, email: 'Invitada@Club.test', role: 'coach' })
     await service.logout()
 
-    const invitada = { name: 'Coach Invitada', email: 'invitada@club.test', password: 'acecam123', invited: true }
+    const invitada = { legalAccepted: true, name: 'Coach Invitada', email: 'invitada@club.test', password: 'acecam123', invited: true }
     const result = await service.registerCoach(invitada)
     expect(result).toMatchObject({ joined: false, verificationPending: true })
+    expect((await getDoc(doc(db, 'legalAcceptances', result.user.uid))).exists()).toBe(true)
     expect((await getDoc(doc(db, 'users', result.user.uid))).exists()).toBe(false)
     // Sin verificar, las reglas no dejan leer la invitación ni unirse.
     await expect(getDoc(doc(db, 'invites', 'invitada@club.test'))).rejects.toMatchObject({ code: 'permission-denied' })

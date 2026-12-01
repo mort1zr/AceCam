@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { doc, onSnapshot } from 'firebase/firestore'
-import { Link, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
-import Logo from '../../../compartido/components/Logo.jsx'
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router'
+import AdminHeader, { AdminNavigation } from './AdminHeader.jsx'
 import { useTextos } from '../../../compartido/lib/idioma.jsx'
 import { useAuth } from '../../context/AuthContext.js'
 import { db } from '../../lib/firebase.js'
+import './admin.css'
 import { COLLECTIONS } from '../../lib/schema.js'
 
 const textos = {
@@ -38,7 +39,7 @@ const textos = {
   },
 }
 
-function AdminSession({ uid, logout }) {
+function AdminSession({ uid, user, profile, logout }) {
   const t = useTextos(textos)
   const navigate = useNavigate()
   const [access, setAccess] = useState('checking')
@@ -69,15 +70,8 @@ function AdminSession({ uid, logout }) {
   }
 
   return (
-    <div className="min-h-dvh bg-bg text-text">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3 sm:px-8">
-          <Link to="/" aria-label={t.home}><Logo /></Link>
-          <button type="button" className="rounded-lg border border-line px-3 py-2 text-sm hover:border-line2" disabled={leaving} onClick={leave}>
-            {leaving ? t.leaving : t.logout}
-          </button>
-        </div>
-      </header>
+    <div className="admin-shell min-h-dvh bg-bg text-text">
+      <AdminHeader user={user} profile={profile} authorized={access === 'allowed'} leaving={leaving} onLogout={leave} />
       <main className="mx-auto max-w-6xl space-y-4 px-5 py-8 sm:px-8">
         {logoutError && <p role="alert">{t.logoutError}</p>}
         {access === 'checking' && <p role="status">{t.checking}</p>}
@@ -99,10 +93,7 @@ function AdminSession({ uid, logout }) {
         {access === 'allowed' && (
           <>
             <h1 className="font-display text-2xl font-bold sm:text-3xl">{t.title}</h1>
-            <nav aria-label={t.title} className="flex flex-wrap gap-4 text-sm">
-              <Link to="/admin" className="underline">{t.directory}</Link>
-              <Link to="/admin/auditoria" className="underline">{t.audit}</Link>
-            </nav>
+            <AdminNavigation />
             <Outlet />
           </>
         )}
@@ -112,10 +103,10 @@ function AdminSession({ uid, logout }) {
 }
 
 export default function PlatformAdmin() {
-  const { user, loading, logout } = useAuth()
+  const { user, profile, loading, logout } = useAuth()
   const location = useLocation()
   const t = useTextos(textos)
   if (loading) return <p role="status" className="p-5">{t.checking}</p>
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />
-  return <AdminSession key={user.uid} uid={user.uid} logout={logout} />
+  return <AdminSession key={user.uid} uid={user.uid} user={user} profile={profile} logout={logout} />
 }

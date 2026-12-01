@@ -44,7 +44,9 @@ service cloud.firestore {
       return entity == 'orgs'
         ? { 'name': data.name, 'plan': data.plan, 'archived': data.get('archived', false) }
         : entity == 'users'
-          ? { 'role': data.role, 'suspended': data.get('suspended', false) }
+          ? (data.keys().hasAny(['suspensionReason'])
+            ? { 'role': data.role, 'suspended': data.get('suspended', false), 'suspensionReason': data.suspensionReason }
+            : { 'role': data.role, 'suspended': data.get('suspended', false) })
           : { 'orgId': data.orgId, 'role': data.role, 'status': data.status };
     }
 
@@ -66,6 +68,39 @@ service cloud.firestore {
       allow read: if isPlatformAdmin();
       allow create: if isPlatformAdmin() && validPlatformAudit(id, request.resource.data);
       allow update, delete: if false;
+    }
+
+    // Constancia inmutable del registro. Las cuentas anteriores no se rellenan.
+    match /legalAcceptances/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['termsVersion', 'privacyVersion', 'acceptedAt'])
+        && request.resource.data.termsVersion == 'terms-2026-11-05'
+        && request.resource.data.privacyVersion == 'privacy-2026-11-24'
+        && request.resource.data.acceptedAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Seguimiento manual: nunca ejecuta el borrado de datos desde el navegador.
+    match /privacyRequests/{id} {
+      allow read: if isPlatformAdmin();
+      allow create: if isPlatformAdmin()
+        && request.resource.data.keys().hasOnly(['subjectId', 'type', 'note', 'status', 'createdBy', 'createdAt'])
+        && isText(request.resource.data.subjectId, 1, 128)
+        && request.resource.data.subjectId.matches('^[^/]+$')
+        && request.resource.data.type in ['acceso', 'rectificación', 'eliminación', 'oposición']
+        && isText(request.resource.data.note, 1, 1000)
+        && request.resource.data.status == 'pendiente'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isPlatformAdmin()
+        && onlyChanges(['status', 'updatedBy', 'updatedAt'])
+        && ((resource.data.status == 'pendiente' && request.resource.data.status == 'en atención')
+          || (resource.data.status == 'en atención' && request.resource.data.status == 'resuelta'))
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
 
     function canManage(data) {
@@ -188,7 +223,8 @@ service cloud.firestore {
           && exists(org) && get(org).data.get('ownerId', null) != uid
           && ((onlyChanges(['role', 'updatedAt', 'platformAuditId'])
             && next.role in ['coach', 'admin'] && next.role != resource.data.role)
-            || (onlyChanges(['suspended', 'updatedAt', 'platformAuditId'])
+            || (onlyChanges(['suspended', 'suspensionReason', 'updatedAt', 'platformAuditId'])
+              && optionalText(next, 'suspensionReason', 500)
               && next.suspended is bool && next.suspended != resource.data.get('suspended', false)))
           && next.updatedAt == request.time
           && !exists(entry) && existsAfter(entry)
@@ -354,7 +390,7 @@ service cloud.firestore {
       allow get: if signedIn()
         && ((email == request.auth.token.email && emailVerified())
           || (resource != null && canInvite(resource.data.orgId)));
-      allow list: if canInvite(resource.data.orgId);
+      allow list: if isPlatformAdmin() || canInvite(resource.data.orgId);
 
       allow create: if canInvite(request.resource.data.orgId)
         && request.resource.data.keys().hasOnly(['email', 'orgId', 'role', 'status', 'invitedBy', 'createdAt'])
@@ -517,8 +553,8 @@ service cloud.firestore {
     }
 
     match /matches/{matchId} {
-      allow get: if signedIn() && (resource == null || canManage(resource.data));
-      allow list: if canManage(resource.data);
+      allow get: if signedIn() && (resource == null || isPlatformAdmin() || canManage(resource.data));
+      allow list: if isPlatformAdmin() || canManage(resource.data);
 
       allow create: if inOrg(request.resource.data.orgId)
         && request.resource.data.keys().hasAll([

@@ -39,6 +39,9 @@ export function createEraser({ db, auth, bucket = null, container = null }) {
 
     for (const user of await docsWhere('users', 'orgId', orgId)) {
       plan.documents.push(user.ref.path)
+      const acceptance = await db.doc(`legalAcceptances/${user.id}`).get()
+      if (acceptance.exists) plan.documents.push(acceptance.ref.path)
+      for (const request of await docsWhere('privacyRequests', 'subjectId', user.id)) plan.documents.push(request.ref.path)
       plan.authUids.push(user.id)
     }
     for (const collection of ['invites', 'applications']) {
@@ -101,6 +104,9 @@ export function createEraser({ db, auth, bucket = null, container = null }) {
     }
     const user = await db.doc(`users/${uid}`).get()
     if (user.exists) plan.documents.push(user.ref.path)
+    const acceptance = await db.doc(`legalAcceptances/${uid}`).get()
+    if (acceptance.exists) plan.documents.push(acceptance.ref.path)
+    for (const request of await docsWhere('privacyRequests', 'subjectId', uid)) plan.documents.push(request.ref.path)
     plan.authUids.push(uid)
 
     // Las notas privadas tienen como ID el UID de su autor (matches/{id}/coachNotes/{uid}).

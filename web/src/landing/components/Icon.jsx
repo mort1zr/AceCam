@@ -1,4 +1,14 @@
 const paths = {
+  users: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
+  building: 'M4 21V3h12v18M16 9h4v12M8 7h4M8 11h4M8 15h4M9 21v-2h2v2',
+  layout: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 6v6l4 2',
+  logout: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3',
+  refresh: 'M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-2l2 3M4 16l2 3a7 7 0 0 0 12-2',
+  warning: 'M12 3 2 21h20L12 3ZM12 9v5M12 17v1',
+  inbox: 'M4 4h16l2 12v4H2v-4L4 4ZM2 16h6l2 3h4l2-3h6',
+  history: 'M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2',
+
   serve:
     'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Zm-6.4-2.6c3.4-1 5.6-4 5.6-7.4M18.4 5.6c-3.4 1-5.6 4-5.6 7.4',
   percent:

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { useTextos } from '../../../compartido/lib/idioma.jsx'
 import { DataTable } from '../../components/ui'
 import { useAuth } from '../../context/AuthContext.js'
 import { db } from '../../lib/firebase.js'
 import { loadAdminDirectory } from '../../lib/services/firestoreAdminDirectory.js'
 import { savePlatformOrganization } from '../../lib/services/platformOrganizations.js'
+import AdminInvitations from './AdminInvitations.jsx'
 import AdminInvite from './AdminInvite.jsx'
 import AdminMemberActions from './AdminMemberActions.jsx'
 
@@ -37,7 +39,21 @@ const copy = {
   },
 }
 
-export default function AdminDirectory() {
+export default function AdminDirectory({ view = 'all' }) {
+  const [params, setParams] = useSearchParams()
+  const [search, setSearch] = useState('')
+  const [roleFilter, setRoleFilter] = useState('')
+  const [page, setPage] = useState(1)
+  const selectedId = params.get('org') ?? ''
+  const planFilter = params.get('plan') ?? ''
+  const stateFilter = params.get('estado') ?? ''
+  const filterChange = (key, value) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set(key, value)
+    else next.delete(key)
+    setParams(next)
+    setPage(1)
+  }
   const t = useTextos(copy)
   const { user } = useAuth()
   const [result, setResult] = useState(null)
@@ -81,7 +97,19 @@ export default function AdminDirectory() {
     }
   }
 
-  const control = 'rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-50'
+  const selected = result?.organizations?.find(row => row.id === selectedId)
+  const organizationRows = (result?.organizations ?? []).filter(row =>
+    (!planFilter || row.effectivePlan === planFilter) && (!stateFilter || (stateFilter === 'archivada' ? row.archived : !row.archived)) &&
+    `${row.name} ${row.id}`.toLowerCase().includes(search.toLowerCase()))
+  const userRows = (result?.users ?? []).filter(row =>
+    (!planFilter || row.plan === planFilter) && (!roleFilter || row.role === roleFilter) &&
+    (!stateFilter || (stateFilter === 'suspendido' ? row.suspended : !row.suspended)) &&
+    `${row.email} ${row.displayName ?? ''} ${row.organization}`.toLowerCase().includes(search.toLowerCase()))
+  const filteredRows = view === 'users' ? userRows : organizationRows
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / 20))
+  const currentPage = Math.min(page, pageCount)
+  const slice = rows => rows.slice((currentPage - 1) * 20, currentPage * 20)
+  const control = 'admin-button disabled:opacity-50'
   const archiveLabel = row => row.archived ? t.restore : t.archive
 
   const date = new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium', timeZone: 'UTC' })
@@ -89,7 +117,7 @@ export default function AdminDirectory() {
     ? new Intl.DateTimeFormat(t.locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(result.period + '-01T00:00:00Z'))
     : ''
   const organizations = [
-    { key: 'name', label: t.name },
+    { key: 'name', label: t.name, render: (name, row) => <button className="underline text-left" onClick={() => filterChange('org', row.id)} aria-label={`Ver organización ${name}`}>{name}</button> },
     { key: 'plan', label: t.plan, render: plan => Object.hasOwn(t.plans, plan) ? t.plans[plan] : (plan || '—') },
     { key: 'members', label: t.members, align: 'right' },
     { key: 'analyses', label: month ? `${t.used} · ${month}` : t.used, align: 'right' },
@@ -104,14 +132,15 @@ export default function AdminDirectory() {
     ) },
   ]
   const users = [
-    { key: 'email', label: t.email },
+    { key: 'email', label: t.email, render: (email, row) => <><strong className="block">{row.displayName}</strong>{email}</> },
+    { key: 'plan', label: 'Plan de su organización', render: value => t.plans[value] ?? 'Sin datos' },
     { key: 'organization', label: t.org },
     { key: 'role', label: t.role, render: role => Object.hasOwn(t.roles, role) ? t.roles[role] : (role || '—') },
     { key: 'createdAt', label: t.created, render: value => {
       const created = value?.toDate?.()
       return Number.isFinite(created?.getTime()) ? date.format(created) : '—'
     } },
-    { key: 'suspended', label: t.status, render: value => value ? t.suspended : t.memberActive },
+    { key: 'suspended', label: t.status, render: (value, row) => <>{value ? t.suspended : t.memberActive}{row.suspensionReason && <p className="admin-muted mt-1">{row.suspensionReason}</p>}</> },
     { key: 'actions', label: t.actions, render: (_, member) => (
       <AdminMemberActions db={db} uid={user.uid} member={member} labels={t.roles} onSaved={retry} />
     ) },
@@ -120,7 +149,22 @@ export default function AdminDirectory() {
   if (result?.failed) return <DataTable caption={t.organizations} columns={organizations} error={t.error} onRetry={retry} />
   return (
     <div className="grid min-w-0 gap-5">
-      {!editor && <button type="button" disabled={!result} className={`${control} justify-self-start`}
+      <div><h2 className="font-display text-2xl font-bold">{view === 'users' ? t.users : t.organizations}</h2><p className="admin-muted">Administra organizaciones y accesos. Las acciones sensibles requieren confirmación.</p></div>
+      <div className="admin-toolbar">
+        <label>{view === 'users' ? 'Buscar usuario, correo u organización' : 'Buscar organización'}<input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} /></label>
+        <label>Filtrar por plan<select value={planFilter} onChange={event => filterChange('plan', event.target.value)}><option value="">Todos los planes</option>{Object.entries(t.plans).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+        <label>Filtrar por estado<select value={stateFilter} onChange={event => filterChange('estado', event.target.value)}><option value="">Todos los estados</option><option value="activo">Activo</option><option value={view === 'users' ? 'suspendido' : 'archivada'}>{view === 'users' ? 'Suspendido' : 'Archivada'}</option></select></label>
+        {view === 'users' && <label>Filtrar por rol<select value={roleFilter} onChange={event => { setRoleFilter(event.target.value); setPage(1) }}><option value="">Todos los roles</option>{Object.entries(t.roles).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>}
+        <button className={control} disabled={!result || busy || Boolean(editor)} onClick={retry}>Actualizar</button>
+      </div>
+      {selected && <section className="admin-card admin-detail" aria-label={`Detalle de ${selected.name}`}>
+        <div className="flex justify-between gap-3"><h2>{selected.name}</h2><button className={control} onClick={() => filterChange('org', '')}>Cerrar detalle</button></div>
+        <dl className="admin-grid"><div><dt>Plan vigente</dt><dd>{t.plans[selected.effectivePlan]}</dd><dt className="admin-muted mt-2">Plan asignado</dt><dd>{t.plans[selected.plan]}</dd></div><div><dt>Propietario</dt><dd>{result.users.find(member => member.id === selected.ownerId)?.email ?? selected.ownerId ?? 'Sin propietario asignado'}</dd></div><div><dt>Consumo mensual</dt><dd>{selected.analyses ?? 'Sin datos'} / {selected.limit}</dd></div><div><dt>Estado</dt><dd>{selected.archived ? t.archived : t.active}</dd></div></dl>
+        <h3 className="mt-5 font-semibold">Miembros</h3><ul className="admin-list mt-3">{result.users.filter(member => member.orgId === selected.id).map(member => <li key={member.id}>{member.displayName || member.email} · {t.roles[member.role]} · {member.suspended ? t.suspended : t.memberActive}</li>)}</ul>
+        <p className="admin-muted mt-4">El plan asignado no acredita un pago en Stripe. Consulta Privacidad para las constancias y solicitudes.</p>
+      </section>}
+      <p role="status" className="admin-muted">{filteredRows.length} resultados · Página {currentPage} de {pageCount}</p>
+      {view !== 'users' && !editor && <button type="button" disabled={!result} className={`${control} justify-self-start`}
         onClick={() => openEditor({ name: '', plan: 'free' })}>{t.add}</button>}
       {editor && (
         <form onSubmit={save} className="grid max-w-lg gap-3 rounded-xl border border-line bg-surface p-4">
@@ -146,9 +190,11 @@ export default function AdminDirectory() {
           </div>
         </form>
       )}
-      <DataTable caption={t.organizations} columns={organizations} rows={result?.organizations} loading={!result} />
-      {result && <AdminInvite db={db} uid={user.uid} organizations={result.organizations} />}
-      <DataTable caption={t.users} columns={users} rows={result?.users} loading={!result} />
+      {view !== 'users' && <DataTable caption={t.organizations} columns={organizations} rows={slice(organizationRows)} loading={!result} />}
+      {view !== 'users' && result && <AdminInvitations organizations={result.organizations} orgId={selectedId} />}
+      {view !== 'users' && result && <AdminInvite db={db} uid={user.uid} organizations={result.organizations} />}
+      {view !== 'organizations' && <DataTable caption={t.users} columns={users} rows={slice(userRows)} loading={!result} />}
+      {pageCount > 1 && <div className="flex gap-3"><button className={control} disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Anterior</button><button className={control} disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Siguiente</button></div>}
     </div>
   )
 }
